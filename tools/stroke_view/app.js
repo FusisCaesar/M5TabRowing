@@ -153,14 +153,14 @@ const COPY = {
   },
 };
 
-const PHASE = ["#f6d5cc", "#d7e4f5", "#d4efef", "#ece7dc", "#f8e7c4"];
+const PHASE = ["#f6d5cc", "#d7e4f5", "#d4efef", "#dfe9ef", "#f8e7c4"];
 // Chart surfaces: the card, the plot panels inside it, their grid and edge.
 const CARD = "#ffffff";
-const PANEL = "#fcfbf8";
-const EDGE = "#e7e1d5";
-const GRID = "#eee9de";
-const ZERO = "#c9c1b4";
-const MUTED = "#766f64";
+const PANEL = "#fafcfd";
+const EDGE = "#d9e4ea";
+const GRID = "#e4edf2";
+const ZERO = "#bccbd4";
+const MUTED = "#5b7384";
 const FONT = "Segoe UI, system-ui, sans-serif";
 const BLADE = "#0a7ea4";
 const DRIVE_BINS = 32;
@@ -1418,7 +1418,7 @@ function drawGrid(ctx, box, aRange, vRange, xs, kind, sRange, third) {
   ctx.font = "600 11px " + FONT;
   ctx.textBaseline = "bottom";
   ctx.textAlign = "left";
-  ctx.fillStyle = "#4a443a";
+  ctx.fillStyle = "#34546b";
   ctx.fillText(names.accel, box.L, box.aT - 7);
   ctx.fillText(names.speed, box.L, box.vT - 7);
   if (box.sT != null) ctx.fillText(third && third.title ? third.title : names.sway, box.L, box.sT - 7);
@@ -1641,7 +1641,7 @@ function draw() {
   };
   ctx.lineWidth = 1.5;
   vline(0, "#1f7a4d");
-  vline(d.drive, "#0e7c86");
+  vline(d.drive, "#2f6fa3");
 
   const strokeLine = (pts, color, width) => {
     ctx.beginPath();
@@ -1673,23 +1673,23 @@ function draw() {
     ctx.restore();
   };
   inPanel(box.aT, box.aB, () => {
-    if (rawOn && d.raw && d.raw.t) strokeLine(pairs(d.raw.t, d.raw.a, Ya), "rgba(29, 78, 137, 0.28)", 1);
-    if (ref.length) strokeLine(ref.map((p) => [p[0], Ya(p[1])]), "#8a8478", 1.5);
-    strokeLine(pairs(curve.t, curve.a, Ya), "#1d4e89", 2.2);
+    if (rawOn && d.raw && d.raw.t) strokeLine(pairs(d.raw.t, d.raw.a, Ya), "rgba(18, 137, 155, 0.28)", 1);
+    if (ref.length) strokeLine(ref.map((p) => [p[0], Ya(p[1])]), "#7d93a1", 1.5);
+    strokeLine(pairs(curve.t, curve.a, Ya), "#12899b", 2.2);
   });
   if (swayData) {
     // One stroke is mostly waves and noise, the swing that comes back every stroke is the usual one.
     const mg = (s, Y) => pairs(s.t, s.a.map((v) => (v == null ? null : v * MOTION_UNITS[wanted].k)), Y);
     inPanel(box.sT, box.sB, () => {
-      if (rawOn && swayData.raw) strokeLine(mg(swayData.raw, Ys), "rgba(29, 78, 137, 0.28)", 1);
-      if (swayData.ref) strokeLine(mg(swayData.ref, Ys), "#6f695d", 2.6);
-      strokeLine(mg(swayData.now, Ys), "#1d4e89", 1.6);
+      if (rawOn && swayData.raw) strokeLine(mg(swayData.raw, Ys), "rgba(18, 137, 155, 0.28)", 1);
+      if (swayData.ref) strokeLine(mg(swayData.ref, Ys), "#5f7686", 2.6);
+      strokeLine(mg(swayData.now, Ys), "#12899b", 1.6);
     });
   }
   inPanel(box.vT, box.vB, () => {
-    strokeLine(pairs(curve.t, curve.v, Yv), "#1d4e89", 2.2);
+    strokeLine(pairs(curve.t, curve.v, Yv), "#12899b", 2.2);
     if (d.gps && d.gps.t) {
-      ctx.fillStyle = "#1c1915";
+      ctx.fillStyle = "#0b3c5d";
       for (let i = 0; i < d.gps.t.length; i++) {
         const t = d.gps.t[i];
         if (t < state.t0 || t > state.t1 || d.gps.v[i] == null || d.gps.v[i] < 0) continue;
@@ -1737,7 +1737,7 @@ function drawBands(ctx, b, X, box) {
     ctx.globalAlpha = 1;
     const name = copy().phases[p];
     if (named && X(u1) - X(u0) > ctx.measureText(name).width + 8) {
-      ctx.fillStyle = "#4a443a";
+      ctx.fillStyle = "#34546b";
       ctx.fillText(name, (X(u0) + X(u1)) / 2, box.aT + 6);
     }
   }
@@ -1775,7 +1775,7 @@ function drawRecoveryBands(ctx, b, X, box) {
   }
   const split = zones[0].to;
   if (split >= state.t0 && split <= state.t1) {
-    ctx.strokeStyle = "rgba(28, 25, 21, 0.45)";
+    ctx.strokeStyle = "rgba(11, 60, 93, 0.45)";
     ctx.lineWidth = 1;
     ctx.setLineDash([4, 3]);
     ctx.beginPath();
@@ -1807,7 +1807,7 @@ function drawRecoveryMarks(ctx, d, X, Yv, box) {
     if (X(u1) - X(u0) > ctx.measureText(z.label).width + 8) {
       ctx.lineWidth = 3;
       ctx.strokeStyle = CARD;
-      ctx.fillStyle = "#4a443a";
+      ctx.fillStyle = "#34546b";
       ctx.strokeText(z.label, (X(u0) + X(u1)) / 2, box.vB - 5);
       ctx.fillText(z.label, (X(u0) + X(u1)) / 2, box.vB - 5);
     }
@@ -1919,7 +1919,7 @@ function drawRate() {
     ctx.restore();
   };
   vline(0, "#1f7a4d");
-  vline(d.drive, "#0e7c86");
+  vline(d.drive, "#2f6fa3");
   if (d.best && d.best.drive) vline(d.best.drive, "#1f7a4d", [4, 3]);
 
   const strokeLine = (pts, color, width) => {
@@ -1953,8 +1953,8 @@ function drawRate() {
     strokeLine(pairs(d.best.curve.t, d.best.curve.a, Ya), "#1f7a4d", 2);
     strokeLine(pairs(d.best.curve.t, d.best.curve.v, Yv), "#1f7a4d", 2);
   }
-  strokeLine(pairs(d.curve.t, d.curve.a, Ya), "#1d4e89", 2.4);
-  strokeLine(pairs(d.curve.t, d.curve.v, Yv), "#1d4e89", 2.4);
+  strokeLine(pairs(d.curve.t, d.curve.a, Ya), "#12899b", 2.4);
+  strokeLine(pairs(d.curve.t, d.curve.v, Yv), "#12899b", 2.4);
 
   if (!state.zoomed) {
     ctx.font = "11px Segoe UI, sans-serif";
@@ -1972,7 +1972,7 @@ function drawRate() {
       let y = Yv(v);
       for (const py of placed) if (Math.abs(py - y) < 11) y = py - 11;
       placed.push(y);
-      ctx.fillStyle = row.spm === d.spm ? "#1d4e89" : rateInk(row.spm);
+      ctx.fillStyle = row.spm === d.spm ? "#12899b" : rateInk(row.spm);
       ctx.fillText(String(row.spm), Math.min(box.R - 16, X(t) + 4), y);
     }
   }
@@ -2064,7 +2064,7 @@ function drawSession() {
       ctx.stroke();
     }
     if (close && row.drive && row.t0 + row.drive >= state.s0 && row.t0 + row.drive <= state.s1) {
-      ctx.strokeStyle = "#0e7c86";
+      ctx.strokeStyle = "#2f6fa3";
       ctx.beginPath();
       for (const [top, bottom] of panels) {
         ctx.moveTo(X(row.t0 + row.drive), top);
@@ -2096,7 +2096,7 @@ function drawSession() {
     ctx.lineTo(X(tr.t[i]), Ya(tr.lo[i]));
   }
   ctx.closePath();
-  ctx.fillStyle = "rgba(29, 78, 137, 0.18)";
+  ctx.fillStyle = "rgba(18, 137, 155, 0.18)";
   ctx.fill();
   ctx.beginPath();
   pen = false;
@@ -2107,7 +2107,7 @@ function drawSession() {
     if (!pen) { ctx.moveTo(x, y); pen = true; }
     else ctx.lineTo(x, y);
   }
-  ctx.strokeStyle = "#1d4e89";
+  ctx.strokeStyle = "#12899b";
   ctx.lineWidth = 1.6;
   ctx.stroke();
   ctx.beginPath();
@@ -2118,7 +2118,7 @@ function drawSession() {
     if (!pen) { ctx.moveTo(x, y); pen = true; }
     else ctx.lineTo(x, y);
   }
-  ctx.strokeStyle = "#1c1915";
+  ctx.strokeStyle = "#0b3c5d";
   ctx.lineWidth = 1.5;
   ctx.stroke();
   ctx.restore();
@@ -2154,7 +2154,7 @@ function drawSession() {
       if (!pen) { ctx.moveTo(x, y); pen = true; }
       else ctx.lineTo(x, y);
     }
-    ctx.strokeStyle = "#1c1915";
+    ctx.strokeStyle = "#0b3c5d";
     ctx.lineWidth = 1.6;
     ctx.lineJoin = "round";
     ctx.stroke();
@@ -2169,7 +2169,7 @@ function drawSession() {
   const start = Math.ceil(state.s0 / step) * step;
   for (let t = start; t <= state.s1 + 1e-6; t += step) {
     const x = X(t);
-    ctx.strokeStyle = "#d9d2c5";
+    ctx.strokeStyle = "#cbd8df";
     ctx.beginPath();
     const axisY = box.sB != null ? box.sB : box.vB;
     ctx.moveTo(x, axisY);
@@ -2196,7 +2196,7 @@ function drawAxis(ctx, X, box) {
   const start = Math.ceil(state.t0 / step) * step;
   for (let t = start; t <= state.t1 + 1e-6; t += step) {
     const x = X(t);
-    ctx.strokeStyle = "#d9d2c5";
+    ctx.strokeStyle = "#cbd8df";
     ctx.beginPath();
     ctx.moveTo(x, bottom);
     ctx.lineTo(x, bottom + 4);
@@ -2211,7 +2211,7 @@ function drawMarks(ctx, d, X, Ya, Yv, box) {
   const focus = state.focus;
   const hot = d.warn && d.focus === focus;
   const ink = hot ? "#9a3412" : "#9a3412";
-  const quiet = "rgba(28, 25, 21, 0.55)";
+  const quiet = "rgba(11, 60, 93, 0.55)";
   ctx.lineWidth = 1.5;
   ctx.font = "12px Segoe UI, sans-serif";
   ctx.textBaseline = "bottom";

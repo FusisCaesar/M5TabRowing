@@ -61,33 +61,43 @@ def text_paths(font_path, parts, size):
     return out, x
 
 
-def main(font_path):
-    # Mark only.
-    (OUT / "logo-mark.svg").write_text(
-        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" '
-        'role="img" aria-label="OpenRowCoach">'
-        f"{mark_group(NAVY, '#ffffff', TEAL_DARK)}</svg>\n"
-    )
-
+def render(font_path):
+    """Return {file name: svg text}."""
+    files = {
+        "logo-mark.svg": (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" '
+            'role="img" aria-label="OpenRowCoach">'
+            f"{mark_group(NAVY, '#ffffff', TEAL_DARK)}</svg>\n"
+        )
+    }
     # Horizontal logo: mark + wordmark, for light and dark backgrounds.
-    for suffix, ink, accent, mark in (
-        ("", INK, TEAL, mark_group(NAVY, "#ffffff", TEAL_DARK)),
-        ("-dark", INK_DARK, TEAL_DARK, mark_group("#16506f", "#ffffff", TEAL_DARK)),
+    for name, ink, accent, mark in (
+        ("logo.svg", INK, TEAL, mark_group(NAVY, "#ffffff", TEAL_DARK)),
+        ("logo-dark.svg", INK_DARK, TEAL_DARK, mark_group("#16506f", "#ffffff", TEAL_DARK)),
     ):
         parts = [("open", 500, ink), ("row", 700, accent), ("coach", 500, ink)]
         paths, width = text_paths(font_path, parts, 36)
         gap = 14
         total = 64 + gap + width
         baseline = 45
-        els = "".join(
-            f'<path d="{d}" fill="{fill}"/>' for d, fill in paths
-        )
-        (OUT / f"logo{suffix}.svg").write_text(
+        els = "".join(f'<path d="{d}" fill="{fill}"/>' for d, fill in paths)
+        files[name] = (
             f'<svg xmlns="http://www.w3.org/2000/svg" '
             f'viewBox="0 0 {total:.1f} 64" role="img" aria-label="OpenRowCoach">'
             f"{mark}"
             f'<g transform="translate({64 + gap} {baseline})">{els}</g></svg>\n'
         )
+    return files
+
+
+def main(font_path):
+    files = render(font_path)
+    for name, svg in files.items():
+        (OUT / name).write_text(svg)
+    # The analysis web app serves its own copy of the two it uses.
+    web = OUT.parent / "tools" / "stroke_view"
+    for name in ("logo-dark.svg", "logo-mark.svg"):
+        (web / name).write_text(files[name])
 
 
 if __name__ == "__main__":

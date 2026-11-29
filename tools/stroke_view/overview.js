@@ -386,7 +386,7 @@ function ovDrawChart(box, key, last) {
   const ph = h - top - bottom;
   const t1 = Math.max(1, d.t[d.t.length - 1]);
   const xOf = (t) => left + (t / t1) * pw;
-  const color = { split: "#1d4e89", rate: "#1f7a4d", hr: "#c4552a", roll: "#0e7c86", yaw: "#8a6d1d" }[key];
+  const color = { split: "#12899b", rate: "#1f7a4d", hr: "#c4552a", roll: "#2f6fa3", yaw: "#8a6d1d" }[key];
 
   ctx.font = "600 11px " + FONT;
   ctx.fillStyle = MUTED;
@@ -451,7 +451,7 @@ function ovDrawChart(box, key, last) {
   if (ov.cursor != null) {
     const i = ov.cursor;
     const x = Math.round(xOf(d.t[i])) + 0.5;
-    ctx.strokeStyle = "#1c1915";
+    ctx.strokeStyle = "#0b3c5d";
     ctx.globalAlpha = 0.45;
     ctx.beginPath();
     ctx.moveTo(x, top);
@@ -468,7 +468,7 @@ function ovDrawChart(box, key, last) {
     ctx.textAlign = "right";
     ctx.textBaseline = "top";
     ctx.font = "650 12px " + FONT;
-    ctx.fillStyle = "#1c1915";
+    ctx.fillStyle = "#0b3c5d";
     ctx.fillText(ovDuration(d.t[i]) + "   " + ovFormat(key, v), w - right, 2);
   }
 }
