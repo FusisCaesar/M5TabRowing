@@ -173,6 +173,7 @@ button, a.button {
   display: inline-block;
 }
 
+button[hidden] { display: none; }  /* the display above would otherwise win over the hidden attribute */
 button:hover, a.button:hover { background: #16506f; }
 button:disabled { opacity: 0.45; cursor: default; }
 button.quiet, a.button.quiet {
