@@ -46,7 +46,7 @@ in stay on the server, so they are there next time. The session button at the to
 opens a calendar: days with a session are marked, a day lists its sessions, and
 **All sessions** lists everything, newest first. You rename or delete sessions in
 the **Disk** tab, which asks for a code. Not built a device yet? Start with the
-[install page](https://fusiscaesar.github.io/M5TabRowing/).
+[install page](https://fusiscaesar.github.io/Open-Row-Coach/).
 
 ## Hardware
 
@@ -78,7 +78,7 @@ in Settings if the case is mounted the other way up.
 
 Chrome or Edge on a computer, and a USB-C cable that carries data.
 
-1. Open the [install page](https://fusiscaesar.github.io/M5TabRowing/).
+1. Open the [install page](https://fusiscaesar.github.io/Open-Row-Coach/).
 2. Plug the Tab5 into the computer.
 3. Press **Tab5 (original, tested)** for the earlier hardware (chip revision below 300), or **Tab5 newer revision (experimental)** for chip revision 300 or above. Choose the port when the browser asks.
 4. If no port appears, hold the boot button while resetting the Tab5, then try again.
@@ -494,7 +494,7 @@ For a discharge test the stick logs its battery voltage and level every minute i
 screen and USB state included). Plug it in over USB and send `h` on the serial port (115200 baud) to print it,
 `x` to clear it, `s` to switch its screen.
 
-**Flashing the stick.** Easiest from the [install page](https://fusiscaesar.github.io/M5TabRowing/) in Chrome or Edge: press **Oar sensor (StickS3)**, choose the port, repeat for every stick.
+**Flashing the stick.** Easiest from the [install page](https://fusiscaesar.github.io/Open-Row-Coach/) in Chrome or Edge: press **Oar sensor (StickS3)**, choose the port, repeat for every stick.
 
 **Building the stick firmware.** The stick is its own PlatformIO project in
 `stick/`; `src/oar_protocol.h` is shared with the Tab5 firmware:
