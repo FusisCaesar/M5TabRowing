@@ -38,6 +38,7 @@ const AUTH_COPY = {
     accountTitle: "Your account",
     signedInAs: "Signed in as",
     signOut: "Sign out",
+    clubs: "Clubs and boats",
     close: "Close",
     saved: "Saved.",
     renameAsk: "Name for this session (leave empty to go back to the file name):",
@@ -63,6 +64,7 @@ const AUTH_COPY = {
     accountTitle: "Je account",
     signedInAs: "Ingelogd als",
     signOut: "Uitloggen",
+    clubs: "Clubs en boten",
     close: "Sluiten",
     saved: "Opgeslagen.",
     renameAsk: "Naam voor deze sessie (leeg laten voor de bestandsnaam):",
@@ -108,8 +110,11 @@ function authSync() {
   btn.title = auth.user ? auth.user.email : "";
   btn.classList.toggle("on", !!auth.user);
   $("signin-note").hidden = !(auth.enabled && !auth.user);
-  // The disk tab is for the site admins; there is nothing else in Settings yet.
-  $("settings-btn").hidden = auth.enabled && !auth.admin;
+  // Settings: Clubs for anyone signed in, Disk for the site admins (and on a viewer without accounts).
+  $("st-tab-clubs").hidden = !(auth.enabled && auth.user);
+  $("st-tab-disk").hidden = auth.enabled && !auth.admin;
+  $("settings-btn").hidden = stTabs().length === 0;
+  if (typeof sessionDlgSync === "function") sessionDlgSync();
   const current = state.sessions.find((s) => s.id === $("session").value);
   const mine = !!current && current.mine && !current.demo && (!auth.enabled || !!auth.user);
   $("session-rename").hidden = !mine;
@@ -135,9 +140,11 @@ function authRender() {
       + "<form id=\"auth-form\"><label><span>" + c.name + "</span>"
       + "<input id=\"auth-name\" type=\"text\" autocomplete=\"name\" maxlength=\"60\" required value=\"" + authEsc(auth.user.name) + "\"></label>"
       + "<div class=\"auth-actions\"><button type=\"submit\"" + busy + ">" + c.save + "</button>"
+      + "<button type=\"button\" id=\"auth-clubs\" class=\"quiet\">" + c.clubs + "</button>"
       + "<button type=\"button\" id=\"auth-out\" class=\"quiet\">" + c.signOut + "</button></div></form>" + msg;
     $("auth-form").addEventListener("submit", (e) => { e.preventDefault(); authSaveName(); });
     $("auth-out").addEventListener("click", authSignOut);
+    $("auth-clubs").addEventListener("click", () => { $("auth").close(); stOpen("clubs"); });
   } else if (auth.step === "code") {
     body.innerHTML = "<h2>" + c.title + "</h2><p class=\"auth-lead\">" + authEsc(c.sent(auth.email)) + "</p>"
       + "<form id=\"auth-form\"><label><span>" + c.code + "</span>"

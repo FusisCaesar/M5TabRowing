@@ -1162,7 +1162,58 @@ body.page-compare #compare { display: grid; }
 .auth-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .auth-msg { margin: 10px 0 0; min-height: 1.4em; color: var(--warn); font-size: 13px; }
 .auth-foot { display: flex; justify-content: flex-end; margin-top: 6px; }
+/* Clubs tab, session details, picker badges and compare filters. */
+.st-tabs button[hidden] { display: none; }
+.cl-card h3 { margin: 0; font-size: 16px; }
+.cl-card h4 { margin: 14px 0 6px; font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.cl-club { border-top: 1px solid var(--line); padding: 14px 0; }
+.cl-club:first-of-type { border-top: 0; padding-top: 0; }
+.cl-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.cl-top .quiet { margin-left: auto; }
+.cl-role { font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+.cl-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 28px; }
+.cl-new { border-top: 1px solid var(--line); padding-top: 6px; }
+.cl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.cl-list li { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cl-list li.off { opacity: 0.55; }
+.cl-who { display: flex; flex-direction: column; min-width: 0; margin-right: auto; overflow-wrap: anywhere; }
+.cl-who small { color: var(--muted); font-size: 12px; }
+.cl-help { margin: 0 0 8px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.cl-form { display: flex; gap: 8px; flex-wrap: wrap; }
+.cl-form input[type=text], .cl-form input[type=email] { flex: 1 1 140px; min-width: 0; }
+.cl-boat { width: 100%; }
+.cl-code { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cl-code code { font-size: 20px; letter-spacing: 3px; font-variant-numeric: tabular-nums; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; }
+#meta { width: min(460px, 94vw); padding: 20px; }
+#meta h2 { margin: 0 0 6px; font-size: 18px; }
+#meta form { display: flex; flex-direction: column; gap: 12px; }
+#meta input[type=text], #meta select { width: 100%; }
+#meta fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 0; padding: 8px 12px 10px; display: flex; flex-direction: column; gap: 6px; }
+#meta legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
+#meta fieldset small { color: var(--muted); font-size: 12px; }
+.sd-crew { max-height: 180px; overflow: auto; }
+.sd-check { display: flex; flex-direction: row; align-items: center; gap: 8px; text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--ink); cursor: pointer; }
+.sd-check input { margin: 0; flex: none; }
+#ov-meta { margin: 4px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+#ov-meta[hidden] { display: none; }
+.pk-scope { display: flex; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+.pk-scope[hidden] { display: none; }
+.pk-scope button { padding: 4px 12px; font-size: 13px; background: transparent; color: var(--ink); border: 1px solid var(--line); }
+.pk-scope button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.pk-tags { display: block; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-vis { margin-left: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; font-size: 11px; }
+.pk-vis.club { color: #0e6f7e; border-color: #12899b; }
+.cmp-filters { margin-bottom: 14px; }
+.cmp-fgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.cmp-fgrid label { min-width: 0; }
+.cmp-fgrid select, .cmp-fgrid input { width: 100%; }
+.cmp-fbtns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.cmp-fbtns button:disabled { opacity: 0.45; cursor: default; }
+.cmp-none { margin: 0; color: var(--muted); font-size: 13px; }
+.cmp-filters[hidden] { display: none; }
 @media (max-width: 900px) {
-  #compare { grid-template-columns: minmax(0, 1fr); padding: 10px; }
+  #compare {
+ grid-template-columns: minmax(0, 1fr); padding: 10px; }
   #cmp-list { max-height: none; }
+  .cl-cols { grid-template-columns: minmax(0, 1fr); }
 }

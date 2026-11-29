@@ -749,8 +749,13 @@ Seconds without a GPS fix are left out of the GPX track.
    per minute of it and needs three. The lines are acceleration and speed against
    seconds from the catch; hover the chart for the values at that moment. The table
    gives each figure with its difference against the first ticked session, and marks
-   the best split and distance per stroke. A note typed under a session (rigging,
-   crew, boat) is kept in this browser only. Up to six sessions at once. On the
+   the best split and distance per stroke. Once you are in a club, the list can be
+   narrowed by club, boat, rower and date, and **Same boat as the open session** lists
+   every session in that boat, yours and your club mates', to compare crews or days
+   (it is the starting filter when the open session has a boat). A session that names
+   its crew is labelled with the rowers and the day. A note typed under a session
+   (rigging, say) is kept in this browser only and wins over that label. Up to six
+   sessions at once. On the
    hosted server only two analysed sessions stay in memory, so ticking one that was
    pushed out analyses it again (a long one takes up to a minute or two); sessions
    already shown stay in the page until it is reloaded.
@@ -814,8 +819,8 @@ Seconds without a GPS fix are left out of the GPX track.
    adds roughly 15 MB); it is skipped when the disk is nearly full, goes away with
    the session, and the Disk tab can clear all of it.
 
-   **Disk tab.** The first tab of the Settings window (the cogwheel at the top right),
-   which only the site admins see. Shows how full the disk is and lists every stored
+   **Disk tab.** A tab of the Settings window (the cogwheel at the top right, next to
+   Clubs), which only the site admins see. Shows how full the disk is and lists every stored
    session with its owner, size (including its saved analysis) and date (plus any loose
    files in the uploads folder). **Rename** gives a session a name of your own (empty
    goes back to the file name) and the ticked ones can be deleted. The site admins are
@@ -838,6 +843,32 @@ Seconds without a GPS fix are left out of the GPX track.
    | `SITE_ADMINS` | e-mail addresses (comma separated) that may use the Disk tab |
    | `LEGACY_OWNER_EMAIL` | sessions stored before there were accounts have no owner and stay hidden; this user gets them (as the owner) the next time they sign in |
    | `AUTH` | `1` or `0` forces accounts on or off. The default is on when hosted (`PORT` is set) and off on your own computer, where everything works as it did before. With accounts on and no `RESEND_API_KEY` on your own computer, the sign-in code is printed in the console instead of mailed |
+
+   **Clubs, boats and sharing.** Anyone signed in can start a club (Settings → Clubs) and
+   becomes its admin. Admins add the club's boats (name and class: 1x, 2x, 2-, 4x, 4-, 4+,
+   8+), invite members by e-mail (the invitation is taken when that address signs in) or
+   share the 8-character join code, make other members admin, and remove members. The last
+   admin cannot leave while others are in the club; the last member leaving ends it. Members
+   see the boats and each other's names; addresses, invitations and the join code are for
+   admins only. One account can be in up to 10 clubs.
+
+   The person who reads a recording in says, in the **Session details** window (it opens
+   after reading, and from **Details** in the Overview), which club and boat it was, who
+   rowed (members of that club) and who may see it:
+
+   | Visibility | Who sees the session |
+   | --- | --- |
+   | Private (default) | the owner and the crew |
+   | Club | the owner, the crew and every member of that club |
+
+   Only the owner changes the details, renames or deletes a session (and a site admin). When
+   someone leaves a club, their sessions in it become private again and lose the club and
+   boat, the crew keeps seeing them. Sharing never reaches other clubs. The session list has
+   **Mine** and **From my clubs** filters and shows boat, crew and a private/club tag. The
+   API is `GET /api/clubs`, `POST /api/clubs/{create,join,leave,rotate-code,invite,uninvite,role,remove,boat}`
+   and `POST /api/session/meta`; `GET /api/sessions` carries `club`, `boat`, `crew` and
+   `visibility` of each session. `python tools/accounts.py --selftest` covers the
+   visibility rules for the owner, crew, club mates, other clubs and signed-out visitors.
 
 ## Serial tools
 

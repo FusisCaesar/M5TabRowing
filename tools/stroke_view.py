@@ -66,6 +66,8 @@ STATIC = {
     "/settings.js": ("settings.js", "text/javascript; charset=utf-8"),
     "/picker.js": ("picker.js", "text/javascript; charset=utf-8"),
     "/auth.js": ("auth.js", "text/javascript; charset=utf-8"),
+    "/clubs.js": ("clubs.js", "text/javascript; charset=utf-8"),
+    "/sessiondlg.js": ("sessiondlg.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/logo-dark.svg": ("logo-dark.svg", "image/svg+xml"),
     "/logo-mark.svg": ("logo-mark.svg", "image/svg+xml"),
@@ -911,6 +913,7 @@ def list_sessions(root, user=None):
     folders = []
     uploads = os.path.join(root, "uploads")
     owned = _accounts.sessions() if _accounts is not None else None
+    clubs = _accounts.user_clubs(user["id"]) if _accounts is not None and user else set()
     if os.path.isdir(uploads):
         folders.append(uploads)
     if os.path.isdir(root) and owned is None:  # with accounts the folder holds only what the server keeps
@@ -931,7 +934,7 @@ def list_sessions(root, user=None):
                 if os.path.realpath(folder) == os.path.realpath(DEMO):
                     if row is not None:  # a stored session took that name
                         continue
-                elif row is None or not _accounts.can_view(user, row):
+                elif row is None or not _accounts.can_view(user, row, clubs):
                     continue
             label = sid.replace("_", " ")
             if bool(uploads) and os.path.realpath(folder) == os.path.realpath(uploads):
@@ -949,7 +952,12 @@ def list_sessions(root, user=None):
             found.append({"id": sid, "name": label + (" (demo)" if demo else ""), "strokes": n, "demo": demo,
                           "stored": stored, "started": started_iso(_info(base), os.path.join(folder, name)),
                           "mine": stored if row is None else bool(user) and row["owner_id"] == user["id"],
-                          "owner": (row["owner_name"] or row["owner_email"].split("@")[0]) if row else None})
+                          "owner": accounts.shown_name(row["owner_name"], row["owner_email"]) if row else None,
+                          "club": {"id": row["club_id"], "name": row["club_name"]} if row and row["club_id"] else None,
+                          "boat": {"id": row["boat_id"], "name": row["boat_name"], "class": row["boat_class"]}
+                          if row and row["boat_id"] else None,
+                          "crew": row["crew"] if row else [],
+                          "visibility": row["visibility"] if row else None})
             seen.add(sid)
     for session in _sessions.values():
         if session.id not in seen and owned is None:
@@ -1902,7 +1910,16 @@ class Handler(BaseHTTPRequestHandler):
                 if self._admin_ok():
                     self._json(200, admin_storage())
             elif url.path == "/api/sessions":
+                if self.user is not None:
+                    _accounts.accept_invites(self.user)
                 self._json(200, list_sessions(_root, self.user))
+            elif url.path == "/api/clubs":
+                if _accounts is None:
+                    self._json(200, {"clubs": []})
+                elif self.user is None:
+                    raise AuthRequired()
+                else:
+                    self._json(200, {"clubs": _accounts.my_clubs(self.user)})
             elif url.path == "/api/session":
                 sid = q.get("id", [""])[0]
                 crew = int(q.get("crew", ["1"])[0])
@@ -2044,6 +2061,67 @@ class Handler(BaseHTTPRequestHandler):
             self._json(404, {"error": "not found"})
         return True
 
+    @staticmethod
+    def _int(body, key, optional=False):
+        value = body.get(key)
+        if value in (None, ""):
+            if optional:
+                return None
+            raise ValueError("%s is missing" % key)
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            raise ValueError("%s is not a number" % key)
+
+    def _club_post(self, path, body):
+        """Clubs, their boats and members, and the details of a session. True when `path` was one of them."""
+        if not (path.startswith("/api/clubs/") or path == "/api/session/meta"):
+            return False
+        if _accounts is None:
+            self._json(404, {"error": "accounts are off on this server"})
+            return True
+        user = self.user
+        if user is None:
+            raise AuthRequired()
+        extra = {}
+        if path == "/api/session/meta":
+            sid = str(body.get("id", ""))
+            row = _accounts.set_session_meta(
+                user, sid, title=body.get("title"), club_id=self._int(body, "club_id", True),
+                boat_id=self._int(body, "boat_id", True), crew=[int(i) for i in body.get("crew") or []],
+                visibility=str(body.get("visibility") or "private"))
+            if sid in _sessions and row["title"]:
+                _sessions[sid].name = row["title"]
+            self._json(200, {"id": sid})
+            return True
+        club = self._int(body, "club_id", path in ("/api/clubs/create", "/api/clubs/join"))
+        if path == "/api/clubs/create":
+            extra["id"] = _accounts.create_club(user, body.get("name"))
+        elif path == "/api/clubs/join":
+            extra["id"] = _accounts.join_club(user, body.get("code"))
+        elif path == "/api/clubs/leave":
+            _accounts.remove_member(user, club, user["id"])
+        elif path == "/api/clubs/rotate-code":
+            _accounts.rotate_code(user, club)
+        elif path == "/api/clubs/invite":
+            _accounts.invite(user, club, body.get("email"))
+        elif path == "/api/clubs/uninvite":
+            _accounts.uninvite(user, club, body.get("email"))
+        elif path == "/api/clubs/role":
+            _accounts.set_role(user, club, self._int(body, "user_id"), str(body.get("role", "")))
+        elif path == "/api/clubs/remove":
+            _accounts.remove_member(user, club, self._int(body, "user_id"))
+        elif path == "/api/clubs/boat":
+            extra["id"] = _accounts.save_boat(
+                user, club, boat_id=self._int(body, "boat_id", True), name=body.get("name"),
+                boat_class=body.get("class"), archived=body.get("archived"))
+        else:
+            self._json(404, {"error": "not found"})
+            return True
+        extra["clubs"] = _accounts.my_clubs(user)
+        self._json(200, extra)
+        return True
+
     def do_POST(self):
         url = urlparse(self.path)
         try:
@@ -2058,6 +2136,8 @@ class Handler(BaseHTTPRequestHandler):
             n = int(self.headers.get("Content-Length", "0") or "0")
             body = json.loads(self.rfile.read(n) or b"{}")
             if self._auth_post(url.path, body):
+                return
+            if self._club_post(url.path, body):
                 return
             if url.path == "/api/session/rename":
                 sid = str(body.get("id", ""))

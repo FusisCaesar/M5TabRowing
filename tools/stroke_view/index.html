@@ -167,7 +167,9 @@
       <div class="card ov-head">
         <div class="ov-title"><h2 id="ov-title"></h2><span id="ov-badge" class="badge"></span></div>
         <div id="ov-sub"></div>
+        <p id="ov-meta" hidden></p>
         <div class="ov-actions">
+          <button id="ov-details" type="button" class="quiet" hidden data-i18n="details">Details</button>
           <a id="dl-gpx" class="button" download data-i18n="downloadGpx">Download GPX</a>
           <a id="dl-tcx" class="button quiet" download data-i18n="downloadTcx">Download TCX</a>
           <a id="strava" class="button quiet" href="https://www.strava.com/upload/select" target="_blank" rel="noopener" data-i18n="toStrava">Upload to Strava</a>
@@ -190,6 +192,20 @@
       <h2 id="cmp-title"></h2>
       <p id="cmp-lead"></p>
       <label class="cmp-rate"><span id="cmp-rate-label"></span><select id="cmp-rate"></select></label>
+      <div id="cmp-filters" class="cmp-filters" hidden>
+        <div class="cmp-head" id="cmp-filter-head"></div>
+        <div class="cmp-fgrid">
+          <label><span id="cmp-f-club-l"></span><select id="cmp-f-club"></select></label>
+          <label><span id="cmp-f-boat-l"></span><select id="cmp-f-boat"></select></label>
+          <label><span id="cmp-f-crew-l"></span><select id="cmp-f-crew"></select></label>
+          <label><span id="cmp-f-from-l"></span><input id="cmp-f-from" type="date"></label>
+          <label><span id="cmp-f-to-l"></span><input id="cmp-f-to" type="date"></label>
+        </div>
+        <div class="cmp-fbtns">
+          <button id="cmp-same" type="button" class="quiet"></button>
+          <button id="cmp-clear" type="button" class="quiet"></button>
+        </div>
+      </div>
       <div class="cmp-head" id="cmp-sessions"></div>
       <div id="cmp-list"></div>
       <p id="cmp-full" hidden></p>
@@ -213,15 +229,20 @@
       <button id="st-close" type="button" class="quiet" data-i18n="settingsClose">Close</button>
     </div>
     <div class="pages st-tabs" id="st-tabs" role="tablist">
-      <button id="st-tab-disk" type="button" role="tab" data-tab="disk" aria-selected="true" data-i18n="pageDisk">Disk</button>
+      <button id="st-tab-clubs" type="button" role="tab" data-tab="clubs" aria-selected="true" data-i18n="pageClubs">Clubs</button>
+      <button id="st-tab-disk" type="button" role="tab" data-tab="disk" aria-selected="false" data-i18n="pageDisk" hidden>Disk</button>
     </div>
     <div class="st-body">
-      <div id="disk" class="st-panel" data-tab="disk" role="tabpanel" aria-label="Disk"></div>
+      <div id="clubs" class="st-panel" data-tab="clubs" role="tabpanel" aria-label="Clubs"></div>
+      <div id="disk" class="st-panel" data-tab="disk" role="tabpanel" aria-label="Disk" hidden></div>
     </div>
   </dialog>
   <dialog id="auth" aria-label="Sign in">
     <div id="auth-body"></div>
     <div class="auth-foot"><button id="auth-close" type="button" class="quiet"></button></div>
+  </dialog>
+  <dialog id="meta" aria-label="Session details">
+    <div id="meta-body"></div>
   </dialog>
   <dialog id="picker" aria-labelledby="pk-title">
     <div class="pk-head">
@@ -242,6 +263,7 @@
         </div>
       </div>
       <div class="pk-list">
+        <div id="pk-scope" class="pk-scope" hidden></div>
         <div id="pk-listhead"></div>
         <div id="pk-items"></div>
       </div>
@@ -270,5 +292,7 @@
   <script src="picker.js"></script>
   <script src="tab5.js"></script>
   <script src="auth.js"></script>
+  <script src="clubs.js"></script>
+  <script src="sessiondlg.js"></script>
 </body>
 </html>

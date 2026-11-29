@@ -2600,6 +2600,7 @@ $("file").addEventListener("change", async () => {
     const opened = await getJSON("/api/upload", { method: "POST", body });
     input.value = "";
     await loadSessions(opened.id);
+    if (typeof metaAfterUpload === "function") metaAfterUpload(opened.id);
   } catch (err) {
     setStatus(err.message);
   }
