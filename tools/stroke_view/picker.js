@@ -80,6 +80,7 @@ function pickerSync() {
   const current = sel.options[sel.selectedIndex];
   $("session-name").textContent = state.sessions.length && current ? current.textContent.replace(/\s+/g, " ").trim() : "—";
   btn.disabled = !state.sessions.length;
+  if (typeof authSync === "function") authSync();
 }
 
 function pkDayLabel(key) {

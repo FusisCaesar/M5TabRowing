@@ -41,11 +41,15 @@ is already loaded.
 
 To load your own session, stop it on the tablet, plug the Tab5 into your
 computer with USB-C and press **Read from Tab5** (Chrome or Edge). Or press
-**Open files** and pick the files you copied off the SD card. Sessions you read
-in stay on the server, so they are there next time. The session button at the top
-opens a calendar: days with a session are marked, a day lists its sessions, and
-**All sessions** lists everything, newest first. You rename or delete sessions in
-the **Disk** tab, which asks for a code. Not built a device yet? Start with the
+**Open files** and pick the files you copied off the SD card. Loading your own
+sessions needs you to sign in: press **Sign in**, type your e-mail address and
+then the 6-digit code that is mailed to you. There is no password, and the first
+time makes your account. The guide and the demo race need no sign-in. Sessions you
+read in stay on the server, so they are there next time, and only you can open
+them. The session button at the top opens a calendar: days with a session are
+marked, a day lists its sessions, and **All sessions** lists everything, newest
+first. **Rename** and **Delete** next to it change your own sessions. Not built a
+device yet? Start with the
 [install page](https://fusiscaesar.github.io/Open-Row-Coach/).
 
 ## Hardware
@@ -782,11 +786,13 @@ Seconds without a GPS fix are left out of the GPX track.
    a short pause on each deploy instead of a zero-downtime switch. Plan on roughly
    25 sessions of 40 MB per GB. Things to know:
 
-   - Uploads are not tied to a user: anyone with the address sees every stored
-     session and can remove it. The welcome page says so.
-   - A session with the same name as a stored one replaces it, so after
-     reformatting the card (the tablet starts at S0001 again) read the new
-     sessions before the old name is reused, or remove the old one first.
+   - Every stored session belongs to the user who read it in, and only that user
+     can open it (see **Accounts** below). The files are stored with `-u<id>` added
+     to the name (`S0018_BBR_race-u3_imu.csv`), so two users who both have an
+     `S0018` do not meet.
+   - Reading the same file name in again as the same user replaces that session, so
+     after reformatting the card (the tablet starts at S0001 again) read the new
+     sessions before the old name is reused, or delete the old one first.
    - Uploads are refused with a clear message when less than 300 MB would be left
      on the disk. Remove sessions you no longer need.
    - `GET /api/config` tells the page whether storage is persistent (a mounted
@@ -808,15 +814,30 @@ Seconds without a GPS fix are left out of the GPX track.
    adds roughly 15 MB); it is skipped when the disk is nearly full, goes away with
    the session, and the Disk tab can clear all of it.
 
-   **Disk tab.** The first tab of the Settings window (the cogwheel at the top right). Shows how full the disk is and lists every stored session with
-   its size (including its saved analysis) and date (plus any loose files in the uploads folder). **Rename**
-   gives a session a name of your own (empty goes back to the file name; it is
-   kept in `<id>_name.txt` beside the recording) and the ticked ones can be
-   deleted. It asks for a code first. The server checks the code and hands
-   back a token that lasts 30 minutes; five wrong codes lock it for a minute. The
-   default code is `9487`, which is in this public source, so set `ADMIN_PIN` on
-   the host to your own (Render: Environment). Renaming and deleting are only
-   possible through the Disk tab: without the code the server refuses them.
+   **Disk tab.** The first tab of the Settings window (the cogwheel at the top right),
+   which only the site admins see. Shows how full the disk is and lists every stored
+   session with its owner, size (including its saved analysis) and date (plus any loose
+   files in the uploads folder). **Rename** gives a session a name of your own (empty
+   goes back to the file name) and the ticked ones can be deleted. The site admins are
+   the e-mail addresses in `SITE_ADMINS`. Everybody else renames and deletes their own
+   sessions with the **Rename** and **Delete** buttons in the toolbar.
+
+   **Accounts.** Signing in is by e-mail: `POST /api/auth/request` mails a 6-digit code
+   (it works for 10 minutes, five wrong tries throw it away, and the number of codes
+   per address, per visitor and in all is limited), `POST /api/auth/verify` swaps the
+   right code for a cookie (`orc_session`, HttpOnly, SameSite=Lax, 60 days of use).
+   Users, codes and who owns which session are in `accounts.db` (SQLite) next to the
+   recordings, so they live on the same disk; `python tools/accounts.py --selftest`
+   checks the rules. Every call that reads a session checks that the user may open it
+   and answers 404 when not. The demo recording is open to everybody. Settings on the host:
+
+   | Variable | What it does |
+   | --- | --- |
+   | `RESEND_API_KEY` | API key of [Resend](https://resend.com), which sends the code over HTTPS (it works on every Render plan; outbound SMTP does not). The sender domain has to be verified there |
+   | `MAIL_FROM` | Sender, default `OpenRowCoach <login@openrowcoach.com>` |
+   | `SITE_ADMINS` | e-mail addresses (comma separated) that may use the Disk tab |
+   | `LEGACY_OWNER_EMAIL` | sessions stored before there were accounts have no owner and stay hidden; this user gets them (as the owner) the next time they sign in |
+   | `AUTH` | `1` or `0` forces accounts on or off. The default is on when hosted (`PORT` is set) and off on your own computer, where everything works as it did before. With accounts on and no `RESEND_API_KEY` on your own computer, the sign-in code is printed in the console instead of mailed |
 
 ## Serial tools
 

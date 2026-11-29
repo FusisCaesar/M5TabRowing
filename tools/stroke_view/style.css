@@ -1108,10 +1108,6 @@ body.page-compare #compare { display: grid; }
 }
 .disk-card h2 { margin: 0 0 6px; font-size: 18px; }
 .disk-lead { margin: 0 0 14px; color: var(--muted); font-size: 13px; line-height: 1.5; }
-.disk-lock { max-width: 420px; }
-#disk-form { display: flex; align-items: flex-end; gap: 10px; }
-#disk-form label { flex: 1; }
-#disk-form input { width: 100%; }
 .disk-msg { margin: 10px 0 0; min-height: 1.4em; color: var(--muted); font-size: 13px; }
 .disk-bar { position: relative; height: 12px; border-radius: 6px; background: var(--panel); border: 1px solid var(--line); overflow: hidden; }
 .disk-bar i { position: absolute; left: 0; top: 0; bottom: 0; }
@@ -1133,6 +1129,39 @@ body.page-compare #compare { display: grid; }
 .disk-tick { display: flex; flex-direction: row; align-items: center; gap: 8px; text-transform: none; letter-spacing: 0; font-size: 14px; color: var(--ink); cursor: pointer; }
 .disk-tick input { margin: 0; flex: none; }
 .disk-sep td { font-size: 11px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); background: var(--panel); }
+/* Sign in: the top bar button, the note for visitors, and the dialog. */
+.topbar nav button.signin {
+  background: transparent;
+  color: var(--paper);
+  border: 1px solid #2c6a8c;
+  padding: 6px 12px;
+  font-size: 14px;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.topbar nav button.signin:hover { background: #16506f; }
+.topbar nav button.signin.on { background: #16506f; }
+.topbar nav button[hidden] { display: none; }
+.signin-note {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--muted);
+}
+.signin-note[hidden] { display: none; }
+#auth { width: min(420px, 94vw); padding: 20px; }
+#auth h2 { margin: 0 0 6px; font-size: 18px; }
+.auth-lead { margin: 0 0 14px; color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+#auth form { display: flex; flex-direction: column; gap: 12px; }
+#auth input { width: 100%; }
+#auth .auth-code { font-size: 26px; letter-spacing: 8px; text-align: center; font-variant-numeric: tabular-nums; }
+.auth-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.auth-msg { margin: 10px 0 0; min-height: 1.4em; color: var(--warn); font-size: 13px; }
+.auth-foot { display: flex; justify-content: flex-end; margin-top: 6px; }
 @media (max-width: 900px) {
   #compare { grid-template-columns: minmax(0, 1fr); padding: 10px; }
   #cmp-list { max-height: none; }

@@ -25,3 +25,15 @@ services:
         value: "3.12.10"
       - key: RECORDINGS_DIR
         value: /var/data/recordings
+      # Sign-in codes go out by e-mail through Resend. Set the key in the Render dashboard, and verify
+      # the sender domain at Resend (SPF/DKIM records) before turning this on.
+      - key: RESEND_API_KEY
+        sync: false
+      - key: MAIL_FROM
+        value: OpenRowCoach <login@openrowcoach.com>
+      # Comma separated e-mail addresses that may use the Disk tab.
+      - key: SITE_ADMINS
+        sync: false
+      # Sessions stored before there were accounts have no owner. This user gets them when they sign in.
+      - key: LEGACY_OWNER_EMAIL
+        sync: false

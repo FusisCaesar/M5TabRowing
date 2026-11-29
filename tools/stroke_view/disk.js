@@ -1,7 +1,7 @@
 "use strict";
 
-// Disk tab of the Settings window: what the server has stored, and a way to remove it. It sits behind a
-// code that the server checks; the page only keeps the token the server hands back, for this browser tab.
+// Disk tab of the Settings window: what the server has stored, and a way to remove it. It is for the site
+// admins (SITE_ADMINS on the server); the server checks who is asking, the page only asks.
 
 Object.assign(CHROME.en, { pageDisk: "Disk" });
 Object.assign(CHROME.nl, { pageDisk: "Schijf" });
@@ -11,10 +11,7 @@ const DISK_COPY = {
   en: {
     title: "Disk management",
     lead: "See what this server has stored and remove what you no longer need. Removed recordings can be read from the tablet again.",
-    code: "Code",
-    unlock: "Unlock",
-    checking: "Checking…",
-    expired: "The code has expired. Enter it again.",
+    denied: "Only the site admins can manage the disk. Sign in with an admin address.",
     used: "Recordings",
     free: "Free",
     of: "of",
@@ -32,7 +29,7 @@ const DISK_COPY = {
     selectNone: "Select none",
     remove: (n) => n ? "Delete " + n + " selected" : "Delete selected",
     refresh: "Refresh",
-    lock: "Lock",
+    owner: "Owner",
     analysis: "of which saved analysis",
     clearCache: (size) => "Clear saved analysis (" + size + ")",
     clearAsk: (size) => "Delete the saved analysis (" + size + ")? Sessions stay; each is analysed again the next time it is opened, which takes a while for a long one.",
@@ -47,10 +44,7 @@ const DISK_COPY = {
   nl: {
     title: "Schijfbeheer",
     lead: "Zie wat deze server heeft opgeslagen en verwijder wat je niet meer nodig hebt. Verwijderde opnames kun je opnieuw van de tablet lezen.",
-    code: "Code",
-    unlock: "Ontgrendel",
-    checking: "Controleren…",
-    expired: "De code is verlopen. Voer hem opnieuw in.",
+    denied: "Alleen de sitebeheerders kunnen de schijf beheren. Log in met een beheerdersadres.",
     used: "Opnames",
     free: "Vrij",
     of: "van",
@@ -68,7 +62,7 @@ const DISK_COPY = {
     selectNone: "Selecteer niets",
     remove: (n) => n ? "Verwijder " + n + " geselecteerd" : "Verwijder selectie",
     refresh: "Ververs",
-    lock: "Vergrendel",
+    owner: "Eigenaar",
     analysis: "waarvan opgeslagen analyse",
     clearCache: (size) => "Wis opgeslagen analyse (" + size + ")",
     clearAsk: (size) => "De opgeslagen analyse (" + size + ") verwijderen? De sessies blijven; elke sessie wordt bij het volgende openen opnieuw geanalyseerd, wat bij een lange opname even duurt.",
@@ -82,8 +76,7 @@ const DISK_COPY = {
   },
 };
 
-const disk = { token: null, data: null, picked: new Set(), message: "", busy: false };
-try { disk.token = sessionStorage.getItem("stroke-admin"); } catch (err) { /* storage blocked */ }
+const disk = { data: null, picked: new Set(), message: "", busy: false };
 
 function diskCopy() { return DISK_COPY[lang()]; }
 
@@ -103,9 +96,9 @@ function diskEsc(text) {
   return String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 }
 
-// One call to the server. Resolves to { status, data } so a wrong code and a lock can be told apart.
+// One call to the server. Resolves to { status, data } so a refusal can be told from an error.
 async function diskCall(url, body) {
-  const headers = { "X-Admin-Token": disk.token || "" };
+  const headers = {};
   const options = { headers };
   if (body !== undefined) {
     options.method = "POST";
@@ -118,29 +111,19 @@ async function diskCall(url, body) {
   return { status: res.status, data };
 }
 
-function diskSetToken(token) {
-  disk.token = token;
-  try {
-    if (token) sessionStorage.setItem("stroke-admin", token);
-    else sessionStorage.removeItem("stroke-admin");
-  } catch (err) { /* storage blocked */ }
-}
-
-function diskLocked(message) {
-  diskSetToken(null);
+function diskDenied() {
   disk.data = null;
   disk.picked.clear();
-  disk.message = message || "";
+  disk.message = diskCopy().denied;
   diskRender();
 }
 
 async function diskLoad() {
-  if (!disk.token) return;
   disk.busy = true;
   diskRender();
   try {
     const { status, data } = await diskCall("/api/admin/storage");
-    if (status === 401) return diskLocked(diskCopy().expired);
+    if (status === 401 || status === 403) return diskDenied();
     if (status !== 200) throw new Error(data.error || "error " + status);
     disk.data = data;
     const present = new Set(data.sessions.map((s) => s.id).concat(data.other.map((f) => f.name)));
@@ -151,25 +134,6 @@ async function diskLoad() {
     disk.busy = false;
     diskRender();
   }
-}
-
-async function diskUnlock(pin) {
-  const copy = diskCopy();
-  disk.message = copy.checking;
-  diskRender();
-  try {
-    const { status, data } = await diskCall("/api/admin/login", { pin });
-    if (status === 200) {
-      diskSetToken(data.token);
-      disk.message = "";
-      await diskLoad();
-      return;
-    }
-    disk.message = data.error || "error " + status;
-  } catch (err) {
-    disk.message = err.message;
-  }
-  diskRender();
 }
 
 // After the disk changed, the session list and anything the page kept about a session follow.
@@ -189,7 +153,7 @@ async function diskRename(id) {
   diskRender();
   try {
     const { status, data } = await diskCall("/api/admin/rename", { id, name });
-    if (status === 401) return diskLocked(diskCopy().expired);
+    if (status === 401 || status === 403) return diskDenied();
     if (status !== 200) throw new Error(data.error || "error " + status);
     disk.message = "";
   } catch (err) {
@@ -207,7 +171,7 @@ async function diskClearCache() {
   diskRender();
   try {
     const { status, data } = await diskCall("/api/admin/clear-cache", {});
-    if (status === 401) return diskLocked(copy.expired);
+    if (status === 401 || status === 403) return diskDenied();
     if (status !== 200) throw new Error(data.error || "error " + status);
     disk.message = copy.cleared(data.cleared, diskBytes(data.bytes));
   } catch (err) {
@@ -228,7 +192,7 @@ async function diskDelete() {
   diskRender();
   try {
     const { status, data } = await diskCall("/api/admin/delete", { ids: ids.map((s) => s.id), files: files.map((f) => f.name) });
-    if (status === 401) return diskLocked(copy.expired);
+    if (status === 401 || status === 403) return diskDenied();
     if (status !== 200) throw new Error(data.error || "error " + status);
     disk.picked.clear();
     disk.message = copy.done(data.deleted.length) + (data.failed.length ? " " + copy.failed(data.failed.length) : "");
@@ -244,21 +208,9 @@ function diskRender() {
   if (!root) return;
   const copy = diskCopy();
   const head = "<h2>" + copy.title + "</h2><p class=\"disk-lead\">" + copy.lead + "</p>";
-  if (!disk.token || !disk.data) {
-    if (disk.token && disk.busy) {
-      root.innerHTML = "<div class=\"card disk-card\">" + head + "<p class=\"disk-msg\">" + copy.loading + "</p></div>";
-      return;
-    }
-    root.innerHTML = "<div class=\"card disk-card disk-lock\">" + head
-      + "<form id=\"disk-form\"><label><span>" + copy.code + "</span>"
-      + "<input id=\"disk-pin\" type=\"password\" inputmode=\"numeric\" autocomplete=\"off\" maxlength=\"32\"></label>"
-      + "<button type=\"submit\">" + copy.unlock + "</button></form>"
-      + "<p class=\"disk-msg\" role=\"status\">" + diskEsc(disk.message) + "</p></div>";
-    $("disk-form").addEventListener("submit", (e) => {
-      e.preventDefault();
-      const pin = $("disk-pin").value.trim();
-      if (pin) diskUnlock(pin);
-    });
+  if (!disk.data) {
+    root.innerHTML = "<div class=\"card disk-card\">" + head
+      + "<p class=\"disk-msg\" role=\"status\">" + (disk.busy ? copy.loading : diskEsc(disk.message)) + "</p></div>";
     return;
   }
   const d = disk.data;
@@ -266,7 +218,7 @@ function diskRender() {
   const mine = d.total ? Math.min(100, (d.kept / d.total) * 100) : 0;
   const rows = d.sessions.map((s) => "<tr><td><label class=\"disk-tick\"><input type=\"checkbox\" data-pick=\"" + diskEsc(s.id) + "\""
     + (disk.picked.has(s.id) ? " checked" : "") + "><b>" + diskEsc(s.name || s.id) + "</b></label>"
-    + (s.name || s.cached ? "<small>" + diskEsc((s.name ? s.id : "") + (s.name && s.cached ? " · " : "") + (s.cached ? copy.cached : "")) + "</small>" : "") + "</td>"
+    + "<small>" + diskEsc([s.name ? s.id : "", s.owner ? copy.owner + ": " + s.owner : "", s.cached ? copy.cached : ""].filter(Boolean).join(" · ")) + "</small></td>"
     + "<td class=\"num\">" + diskBytes(s.bytes) + "</td><td>" + diskDate(s.saved) + "</td>"
     + "<td>" + diskEsc(s.files.join(", ")) + "</td>"
     + "<td class=\"num\"><button type=\"button\" class=\"quiet disk-rename\" data-rename=\"" + diskEsc(s.id) + "\">" + copy.rename + "</button></td></tr>").join("");
@@ -287,7 +239,7 @@ function diskRender() {
     + "<button type=\"button\" id=\"disk-del\" class=\"danger\"" + (disk.picked.size && !disk.busy ? "" : " disabled") + ">" + copy.remove(disk.picked.size) + "</button>"
     + (d.cache ? "<button type=\"button\" id=\"disk-cache\" class=\"quiet\"" + (disk.busy ? " disabled" : "") + ">" + copy.clearCache(diskBytes(d.cache)) + "</button>" : "")
     + "<button type=\"button\" id=\"disk-refresh\" class=\"quiet\"" + (disk.busy ? " disabled" : "") + ">" + copy.refresh + "</button>"
-    + "<button type=\"button\" id=\"disk-lock\" class=\"quiet\">" + copy.lock + "</button></div>"
+    + "</div>"
     + "<p class=\"disk-msg\" role=\"status\">" + diskEsc(disk.message) + "</p>"
     + (all ? "<div class=\"disk-scroll\"><table id=\"disk-table\"><thead><tr><th>" + copy.name + "</th><th class=\"num\">" + copy.size
       + "</th><th>" + copy.saved + "</th><th>" + copy.files + "</th><th></th></tr></thead><tbody>" + rows
@@ -312,17 +264,12 @@ function diskRender() {
   $("disk-del").addEventListener("click", diskDelete);
   if ($("disk-cache")) $("disk-cache").addEventListener("click", diskClearCache);
   $("disk-refresh").addEventListener("click", () => { disk.message = ""; diskLoad(); });
-  $("disk-lock").addEventListener("click", async () => {
-    try { await diskCall("/api/admin/lock", {}); } catch (err) { /* the token expires anyway */ }
-    diskLocked("");
-  });
 }
 
 function diskShow() {
   disk.message = disk.data ? disk.message : "";
   diskRender();
-  if (disk.token) diskLoad();
-  else requestAnimationFrame(() => { const pin = $("disk-pin"); if (pin) pin.focus(); });
+  diskLoad();
 }
 
 $("lang").addEventListener("change", () => {
