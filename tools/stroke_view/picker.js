@@ -20,6 +20,12 @@ const PK_COPY = {
     count: (n) => n + (n === 1 ? " session" : " sessions"),
     undated: "No date",
     demo: "demo",
+    scopeAll: "All",
+    scopeMine: "Mine",
+    scopeClub: "From my clubs",
+    private: "private",
+    shared: "club",
+    by: (name) => "by " + name,
   },
   nl: {
     title: "Kies een sessie",
@@ -36,10 +42,16 @@ const PK_COPY = {
     count: (n) => n + (n === 1 ? " sessie" : " sessies"),
     undated: "Geen datum",
     demo: "demo",
+    scopeAll: "Alle",
+    scopeMine: "Van mij",
+    scopeClub: "Van mijn clubs",
+    private: "privé",
+    shared: "club",
+    by: (name) => "van " + name,
   },
 };
 
-const pk = { month: null, day: null };
+const pk = { month: null, day: null, scope: "all" };
 
 function pkCopy() { return PK_COPY[lang()]; }
 function pkLocale() { return lang() === "nl" ? "nl-NL" : "en-GB"; }
@@ -55,8 +67,16 @@ function pkWhen(session) {
   return Number.isNaN(when.getTime()) ? null : when;
 }
 
+// Whether the Mine / From my clubs switch is on offer: only when signed in and some session is someone else's.
+function pkScoped() {
+  return typeof auth !== "undefined" && auth.enabled && !!auth.user && state.sessions.some((s) => s.owner && !s.mine);
+}
+
 function pkEntries() {
-  return state.sessions.map((s) => ({ s, when: pkWhen(s) }));
+  const scope = pkScoped() ? pk.scope : "all";
+  return state.sessions
+    .filter((s) => scope === "all" || (scope === "mine" ? s.mine : !s.mine && !s.demo))
+    .map((s) => ({ s, when: pkWhen(s) }));
 }
 
 function pkDays() {
@@ -80,6 +100,7 @@ function pickerSync() {
   const current = sel.options[sel.selectedIndex];
   $("session-name").textContent = state.sessions.length && current ? current.textContent.replace(/\s+/g, " ").trim() : "—";
   btn.disabled = !state.sessions.length;
+  if (typeof authSync === "function") authSync();
 }
 
 function pkDayLabel(key) {
@@ -161,12 +182,46 @@ function pkRenderList() {
       : copy.undated;
     meta.textContent = time + " · " + copy.strokes(s.strokes);
     item.append(name, meta);
+    // Boat, crew and who can see it, when the session says so.
+    const tags = [];
+    if (s.boat) tags.push(s.boat.name);
+    if (s.crew && s.crew.length) tags.push(s.crew.map((m) => m.name).join(", "));
+    if (!s.mine && s.owner) tags.push(copy.by(s.owner));
+    if (tags.length || s.visibility) {
+      const line = document.createElement("small");
+      line.className = "pk-tags";
+      line.textContent = tags.join(" · ");
+      if (s.mine && s.visibility) {
+        const tag = document.createElement("span");
+        tag.className = "pk-vis " + s.visibility;
+        tag.textContent = s.visibility === "club" ? copy.shared : copy.private;
+        line.append(tag);
+      }
+      item.append(line);
+    }
     item.addEventListener("click", () => pkChoose(s.id));
     box.appendChild(item);
   }
 }
 
+function pkRenderScope() {
+  const box = $("pk-scope");
+  const copy = pkCopy();
+  box.hidden = !pkScoped();
+  if (box.hidden) return;
+  box.innerHTML = "";
+  for (const [key, label] of [["all", copy.scopeAll], ["mine", copy.scopeMine], ["club", copy.scopeClub]]) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.setAttribute("aria-pressed", pk.scope === key);
+    button.addEventListener("click", () => { pk.scope = key; pkRender(); });
+    box.append(button);
+  }
+}
+
 function pkRender() {
+  pkRenderScope();
   pkRenderCalendar();
   pkRenderList();
 }

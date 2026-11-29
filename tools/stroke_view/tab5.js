@@ -497,6 +497,7 @@ async function getFromTab5() {
     }
     readFiles.delete(id);
     document.getElementById("device").close();
+    if (typeof metaAfterUpload === "function") metaAfterUpload(opened.id);
   } catch (err) {
     const message = String(err.message || err);
     if (!tab5) return;  // the window was closed on purpose

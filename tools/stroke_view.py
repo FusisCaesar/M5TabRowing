@@ -65,6 +65,9 @@ STATIC = {
     "/disk.js": ("disk.js", "text/javascript; charset=utf-8"),
     "/settings.js": ("settings.js", "text/javascript; charset=utf-8"),
     "/picker.js": ("picker.js", "text/javascript; charset=utf-8"),
+    "/auth.js": ("auth.js", "text/javascript; charset=utf-8"),
+    "/clubs.js": ("clubs.js", "text/javascript; charset=utf-8"),
+    "/sessiondlg.js": ("sessiondlg.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
     "/logo-dark.svg": ("logo-dark.svg", "image/svg+xml"),
     "/logo-mark.svg": ("logo-mark.svg", "image/svg+xml"),
@@ -627,53 +630,111 @@ def cache_clear(sid=None):
     return count, freed
 
 
-# Disk management is behind a code. It is a light gate, not an account: the default is in this public
-# source, so set ADMIN_PIN on the host to your own. A right code gets a token that lasts half an hour
-# and has to be sent with every disk call; five wrong codes lock the page for a minute.
-DEFAULT_ADMIN_PIN = "9487"
-ADMIN_TTL = 30 * 60
-ADMIN_TRIES = 5
-ADMIN_LOCK = 60
-_admin = {"tokens": {}, "fails": 0, "locked_until": 0.0}
-_admin_lock = threading.Lock()
+# Accounts. Signing in is by an e-mailed code (accounts.py, mailer.py). Every stored recording belongs to
+# the user who stored it, and only that user can open it; the demo recording is open to everybody. The
+# disk tab is for the site admins, who are listed in SITE_ADMINS. On a computer of your own (no PORT)
+# there are no accounts and everything works as it always did; AUTH=1 turns them on there and AUTH=0
+# turns them off on a host. The imports sit down here, below the part _code_stamp() hashes, so adding
+# them does not make every saved analysis stale.
+import http.cookies
+
+import accounts
+import mailer
+
+COOKIE = "orc_session"
+_accounts = None
 
 
-class AdminLocked(Exception):
-    """Too many wrong codes: the number of seconds to wait."""
+class AuthRequired(Exception):
+    """Nobody is signed in."""
 
 
-def admin_login(pin):
-    """Returns a token for the right code. Raises AdminLocked while locked, PermissionError for a wrong code."""
-    now = time.time()
-    expected = os.environ.get("ADMIN_PIN") or DEFAULT_ADMIN_PIN
-    with _admin_lock:
-        if now < _admin["locked_until"]:
-            raise AdminLocked(int(_admin["locked_until"] - now) + 1)
-        if not hmac.compare_digest(str(pin).encode("utf-8"), expected.encode("utf-8")):
-            _admin["fails"] += 1
-            if _admin["fails"] >= ADMIN_TRIES:
-                _admin["fails"] = 0
-                _admin["locked_until"] = now + ADMIN_LOCK
-            raise PermissionError("wrong code")
-        _admin["fails"] = 0
-        _admin["tokens"] = {t: end for t, end in _admin["tokens"].items() if end > now}
-        token = secrets.token_urlsafe(24)
-        _admin["tokens"][token] = now + ADMIN_TTL
-        return token
+# Every call that reads one recording. do_GET checks the right to open it before any of them runs.
+SESSION_API = {"/api/session", "/api/stroke", "/api/rates", "/api/overview", "/api/motion", "/api/export",
+               "/api/trace"}
 
 
-def admin_valid(token):
-    with _admin_lock:
-        end = _admin["tokens"].get(token or "")
-        if end is None or end <= time.time():
-            _admin["tokens"].pop(token or "", None)
-            return False
+def auth_wanted():
+    flag = os.environ.get("AUTH")
+    if flag in ("0", "1"):
+        return flag == "1"
+    return "PORT" in os.environ
+
+
+def start_accounts():
+    """Opens the account store next to the recordings, or leaves accounts off."""
+    global _accounts
+    _accounts = None
+    if not auth_wanted():
+        return
+    admins = [e for e in re.split(r"[,\s;]+", os.environ.get("SITE_ADMINS", "")) if e]
+    _accounts = accounts.Accounts(os.path.join(_root, "accounts.db"), admins, os.environ.get("LEGACY_OWNER_EMAIL", ""))
+    if not mailer.can_send():
+        print("WARNING: RESEND_API_KEY is not set, so sign-in codes cannot be e-mailed")
+    if not admins:
+        print("note: SITE_ADMINS is empty, so nobody can use the disk tab")
+
+
+def _valid_sid(sid):
+    return bool(sid) and os.path.basename(sid.replace("\\", "/")) == sid and ".." not in sid \
+        and bool(_UPLOAD_NAME.match(sid + "_imu.csv"))
+
+
+def is_demo(sid):
+    return _valid_sid(sid) and os.path.isfile(os.path.join(DEMO, sid + "_imu.csv"))
+
+
+def can_view(user, sid):
+    """May this user open the recording? Without accounts everybody may."""
+    if _accounts is None:
         return True
+    row = _accounts.session(sid)
+    if row is None:
+        return is_demo(sid)
+    return _accounts.can_view(user, row)
 
 
-def admin_logout(token):
-    with _admin_lock:
-        _admin["tokens"].pop(token or "", None)
+def require_view(user, sid):
+    if can_view(user, sid):
+        return
+    if user is None:
+        raise AuthRequired()
+    raise FileNotFoundError(sid)  # not "forbidden": whether somebody else's recording exists is theirs
+
+
+def require_change(user, sid):
+    """The owner (or a site admin) may rename or delete a recording."""
+    if _accounts is None:
+        return
+    if user is None:
+        raise AuthRequired()
+    if not _accounts.can_change(user, _accounts.session(sid)):
+        raise FileNotFoundError(sid)
+
+
+def is_site_admin(user):
+    return _accounts is None or _accounts.is_admin(user)
+
+
+def _pretty(sid):
+    """A readable name for a recording from its id: `S0018_BBR_race-u3` becomes `S0018 BBR race`."""
+    sid = re.sub(r"-u\d+\Z", "", sid)
+    parts = sid.split("_", 1)
+    return sid if len(parts) == 1 else "%s %s" % (parts[0], parts[1].replace("_", " "))
+
+
+def claim_legacy(user):
+    """Recordings stored before there were accounts have no owner. The user named in LEGACY_OWNER_EMAIL
+    gets them, when they sign in. Returns how many."""
+    folder = _uploads_dir()
+    if _accounts is None or not os.path.isdir(folder):
+        return 0
+    known = _accounts.sessions()
+    orphans = [n[: -len("_imu.csv")] for n in sorted(os.listdir(folder))
+               if n.endswith("_imu.csv") and len(n) > len("_imu.csv") and n[: -len("_imu.csv")] not in known]
+    if not orphans:
+        return 0
+    return _accounts.claim_orphans(user["id"], orphans, lambda sid: _file_name(sid) or _pretty(sid))
 
 
 def admin_storage():
@@ -702,6 +763,10 @@ def admin_storage():
         if sid in groups:
             groups[sid]["bytes"] += size
             groups[sid]["files"].append("analysis")
+    owners = _accounts.sessions() if _accounts is not None else {}
+    for sid, group in groups.items():
+        row = owners.get(sid)
+        group["owner"] = (row["owner_name"] or row["owner_email"]) if row else None
     sessions = sorted(groups.values(), key=lambda g: g["saved"], reverse=True)
     try:
         disk = shutil.disk_usage(_root)
@@ -761,7 +826,16 @@ def storage_free():
 
 
 def custom_name(sid):
-    """The name given to a stored session, or None."""
+    """The name given to a stored session, or None. With accounts it is kept with the owner's record."""
+    if _accounts is not None:
+        row = _accounts.session(sid)
+        if row is not None and row["title"]:
+            return row["title"][:NAME_MAX]
+    return _file_name(sid)
+
+
+def _file_name(sid):
+    """The name kept in a `_name.txt` beside the recording, or None."""
     try:
         with open(os.path.join(_uploads_dir(), sid + NAME_SUFFIX), "r", encoding="utf-8") as f:
             return f.readline().strip()[:NAME_MAX] or None
@@ -777,16 +851,16 @@ def rename_session(sid, name):
     if not os.path.isfile(os.path.join(_uploads_dir(), sid + "_imu.csv")):
         raise FileNotFoundError(sid)
     name = " ".join("".join(c for c in str(name) if c.isprintable() or c.isspace()).split())[:NAME_MAX]
-    path = os.path.join(_uploads_dir(), sid + NAME_SUFFIX)
-    if name:
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(name + "\n")
-    elif os.path.isfile(path):
-        os.remove(path)
-    shown = name
-    if not shown:
-        parts = sid.split("_", 1)
-        shown = sid if len(parts) == 1 else "%s %s" % (parts[0], parts[1].replace("_", " "))
+    shown = name or _pretty(sid)
+    if _accounts is not None and _accounts.session(sid) is not None:
+        _accounts.set_title(sid, shown)
+    else:
+        path = os.path.join(_uploads_dir(), sid + NAME_SUFFIX)
+        if name:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(name + "\n")
+        elif os.path.isfile(path):
+            os.remove(path)
     if sid in _sessions:
         _sessions[sid].name = shown
     return shown
@@ -805,6 +879,8 @@ def delete_session(sid):
             removed += 1
     _sessions.pop(sid, None)
     cache_clear(sid)
+    if _accounts is not None:
+        _accounts.drop(sid)
     if not removed:
         raise FileNotFoundError(sid)
     return removed
@@ -830,14 +906,17 @@ def _inside_root(path):
     return os.path.commonpath([root, target]) == root
 
 
-def list_sessions(root):
+def list_sessions(root, user=None):
+    """The recordings this user may open (all of them when there are no accounts)."""
     found = []
     seen = set()
     folders = []
     uploads = os.path.join(root, "uploads")
+    owned = _accounts.sessions() if _accounts is not None else None
+    clubs = _accounts.user_clubs(user["id"]) if _accounts is not None and user else set()
     if os.path.isdir(uploads):
         folders.append(uploads)
-    if os.path.isdir(root):
+    if os.path.isdir(root) and owned is None:  # with accounts the folder holds only what the server keeps
         folders.append(root)
     if os.path.isdir(DEMO):
         folders.append(DEMO)
@@ -850,6 +929,13 @@ def list_sessions(root):
             sid = os.path.basename(base)
             if sid in seen:
                 continue
+            row = owned.get(sid) if owned is not None else None
+            if owned is not None:
+                if os.path.realpath(folder) == os.path.realpath(DEMO):
+                    if row is not None:  # a stored session took that name
+                        continue
+                elif row is None or not _accounts.can_view(user, row, clubs):
+                    continue
             label = sid.replace("_", " ")
             if bool(uploads) and os.path.realpath(folder) == os.path.realpath(uploads):
                 label = custom_name(sid) or label
@@ -864,10 +950,17 @@ def list_sessions(root):
             demo = os.path.realpath(folder) == os.path.realpath(DEMO)
             stored = bool(uploads) and os.path.realpath(folder) == os.path.realpath(uploads)
             found.append({"id": sid, "name": label + (" (demo)" if demo else ""), "strokes": n, "demo": demo,
-                          "stored": stored, "started": started_iso(_info(base), os.path.join(folder, name))})
+                          "stored": stored, "started": started_iso(_info(base), os.path.join(folder, name)),
+                          "mine": stored if row is None else bool(user) and row["owner_id"] == user["id"],
+                          "owner": accounts.shown_name(row["owner_name"], row["owner_email"]) if row else None,
+                          "club": {"id": row["club_id"], "name": row["club_name"]} if row and row["club_id"] else None,
+                          "boat": {"id": row["boat_id"], "name": row["boat_name"], "class": row["boat_class"]}
+                          if row and row["boat_id"] else None,
+                          "crew": row["crew"] if row else [],
+                          "visibility": row["visibility"] if row else None})
             seen.add(sid)
     for session in _sessions.values():
-        if session.id not in seen:
+        if session.id not in seen and owned is None:
             found.append({"id": session.id, "name": session.name, "strokes": len(session.strokes),
                           "started": session.started})
     return found
@@ -1604,11 +1697,18 @@ def get_session(sid):
 UPLOAD_HELP = "upload the _imu.csv, with the _seconds.csv, _laps.csv, _strokes.csv and _info.csv beside it when you have them"
 
 
-def _upload_target(name):
-    """Where an uploaded file goes. ValueError for a name that is not a session file."""
+def _upload_target(name, owner=None):
+    """Where an uploaded file goes. ValueError for a name that is not a session file.
+    With an owner (a user id) the files of every user can sit in one folder: the tablet counts from S0001
+    again after a format, so each name gets `-u<id>` added before its suffix."""
     base = os.path.basename(str(name).replace("\\", "/"))
     if not _UPLOAD_NAME.match(base) or not base.endswith(UPLOAD_SUFFIXES):
         raise ValueError(UPLOAD_HELP)
+    if owner is not None:
+        suffix = next(s for s in UPLOAD_SUFFIXES if base.endswith(s))
+        base = "%s-u%d%s" % (base[: -len(suffix)], owner, suffix)
+        if not _UPLOAD_NAME.match(base):
+            raise ValueError(UPLOAD_HELP)
     folder = _uploads_dir()
     os.makedirs(folder, exist_ok=True)
     dest = os.path.join(folder, base)
@@ -1720,22 +1820,79 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
+        for header in self._out:
+            self.send_header(*header)
         self.end_headers()
         self.wfile.write(data)
 
     def _json(self, code, obj):
         self._send(code, json.dumps(obj), "application/json")
 
+    # --- who is asking ---
+
+    _out = ()
+
+    def _token(self):
+        jar = http.cookies.SimpleCookie()
+        try:
+            jar.load(self.headers.get("Cookie", ""))
+        except http.cookies.CookieError:
+            return ""
+        morsel = jar.get(COOKIE)
+        return morsel.value if morsel else ""
+
+    @staticmethod
+    def _cookie_header(token, end=False):
+        parts = ["%s=%s" % (COOKIE, token), "Path=/", "HttpOnly", "SameSite=Lax",
+                 "Max-Age=%d" % (0 if end else accounts.SESSION_TTL)]
+        if "PORT" in os.environ:
+            parts.append("Secure")
+        return "; ".join(parts)
+
+    def _load_user(self):
+        """The signed-in user of this request (None when nobody, or when there are no accounts)."""
+        self.user = None
+        self._out = []
+        if _accounts is None:
+            return
+        token = self._token()
+        self.user, renewed = _accounts.user_for_token(token)
+        if renewed:
+            self._out.append(("Set-Cookie", self._cookie_header(token)))
+
+    def _ip(self):
+        # Behind Render's proxy the first entry is the visitor. A visitor can put another one in front,
+        # which only gets them around the per-address limit; the limit per e-mail address still holds.
+        forwarded = self.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+        return forwarded or self.client_address[0]
+
+    def _same_origin(self):
+        """A browser sends Origin on a POST. One from another site is refused (the cookie is SameSite=Lax
+        as well, so this is a second lock)."""
+        origin = self.headers.get("Origin")
+        return not origin or urlparse(origin).netloc == self.headers.get("Host", "")
+
     def _admin_ok(self):
-        if admin_valid(self.headers.get("X-Admin-Token", "")):
+        if is_site_admin(self.user):
             return True
-        self._json(401, {"error": "enter the code to manage the disk"})
+        if self.user is None:
+            self._json(401, {"error": "sign in to manage the disk", "auth": True})
+        else:
+            self._json(403, {"error": "only the site admins can manage the disk"})
         return False
+
+    def _me(self):
+        user = self.user
+        return {"enabled": _accounts is not None, "user": user, "admin": bool(user) and is_site_admin(user),
+                "mail": mailer.can_send()}
 
     def do_GET(self):
         url = urlparse(self.path)
         q = parse_qs(url.query)
         try:
+            self._load_user()
+            if url.path in SESSION_API:
+                require_view(self.user, q.get("id", [""])[0])
             if url.path in ("/", "/index.html"):
                 self._send(200, open(os.path.join(PAGE, "index.html"), "rb").read(), "text/html; charset=utf-8")
             elif url.path in STATIC:
@@ -1745,12 +1902,24 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(200, "ok", "text/plain; charset=utf-8")
             elif url.path == "/api/config":
                 free = storage_free()
-                self._json(200, {"persistent": storage_persistent(), "free_mb": None if free is None else int(free // (1024 * 1024))})
+                self._json(200, {"persistent": storage_persistent(), "auth": _accounts is not None,
+                                 "free_mb": None if free is None else int(free // (1024 * 1024))})
+            elif url.path == "/api/auth/me":
+                self._json(200, self._me())
             elif url.path == "/api/admin/storage":
                 if self._admin_ok():
                     self._json(200, admin_storage())
             elif url.path == "/api/sessions":
-                self._json(200, list_sessions(_root))
+                if self.user is not None:
+                    _accounts.accept_invites(self.user)
+                self._json(200, list_sessions(_root, self.user))
+            elif url.path == "/api/clubs":
+                if _accounts is None:
+                    self._json(200, {"clubs": []})
+                elif self.user is None:
+                    raise AuthRequired()
+                else:
+                    self._json(200, {"clubs": _accounts.my_clubs(self.user)})
             elif url.path == "/api/session":
                 sid = q.get("id", [""])[0]
                 crew = int(q.get("crew", ["1"])[0])
@@ -1809,61 +1978,182 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(404, "not found", "text/plain")
         except SessionLoading as exc:
             self._json(202, {"loading": True, "id": str(exc)})
+        except AuthRequired:
+            self._json(401, {"error": "sign in to open this session", "auth": True})
         except FileNotFoundError as exc:
             self._json(404, {"error": "session not found: %s" % exc})
         except Exception as exc:
             traceback.print_exc()
             self._json(500, {"error": str(exc)})
 
+    def _drain(self, length):
+        """Reads a body away, or the browser sees a dropped connection and not the answer."""
+        left = length
+        while left > 0:
+            data = self.rfile.read(min(1 << 20, left))
+            if not data:
+                break
+            left -= len(data)
+
     def _upload(self):
         length = int(self.headers.get("Content-Length", "0") or "0")
         if length <= 0 or length > MAX_UPLOAD:
             self._json(400, {"error": "the upload has to be one recording under 80 MB"})
             return
+        if _accounts is not None and self.user is None:
+            self._drain(length)
+            self._json(401, {"error": "sign in to load your own sessions", "auth": True})
+            return
+        owner = self.user["id"] if _accounts is not None else None
         ctype = self.headers.get("Content-Type", "")
         if "multipart/form-data" not in ctype:
             self._json(400, {"error": "upload the _imu.csv, with the _seconds.csv, _laps.csv, _strokes.csv and _info.csv beside it when you have them"})
             return
         free = storage_free()
         if free is not None and free < length + STORAGE_MIN_FREE:
-            # Read the body away first, or the browser sees a dropped connection and not this answer.
-            left = length
-            while left > 0:
-                data = self.rfile.read(min(1 << 20, left))
-                if not data:
-                    break
-                left -= len(data)
+            self._drain(length)
             self._json(507, {"error": "the server's storage is full: remove a session you no longer need, then try again"})
             return
-        saved = save_multipart(self.rfile, ctype, length)
+        saved = save_multipart(self.rfile, ctype, length, target=lambda name: _upload_target(name, owner))
         if not any(path.endswith("_imu.csv") for path in saved):
             self._json(400, {"error": "upload the _imu.csv, with the _seconds.csv, _laps.csv, _strokes.csv and _info.csv beside it when you have them"})
             return
         imu = next(path for path in saved if path.endswith("_imu.csv"))
+        if _accounts is not None:
+            sid = os.path.basename(imu)[: -len("_imu.csv")]
+            _accounts.claim(sid, owner, _pretty(sid))
         session = _load_and_keep(imu)
         self._json(200, {"id": session.id, "name": session.name, "strokes": len(session.strokes)})
+
+    def _auth_post(self, path, body):
+        """The sign-in calls. True when `path` was one of them."""
+        if not path.startswith("/api/auth/"):
+            return False
+        if _accounts is None:
+            self._json(404, {"error": "accounts are off on this server"})
+            return True
+        if path == "/api/auth/request":
+            if not mailer.can_send():
+                self._json(503, {"error": "e-mail is not set up on this server"})
+                return True
+            email, code = _accounts.request_code(body.get("email"), self._ip())
+            mailer.send_code(email, code, "nl" if body.get("lang") == "nl" else "en")
+            self._json(200, {"sent": True})  # the same answer for every address
+        elif path == "/api/auth/verify":
+            user = _accounts.verify_code(body.get("email"), body.get("code"), self._ip())
+            if _accounts.is_legacy_owner(user):
+                claim_legacy(user)
+            token = _accounts.start_session(user["id"])
+            self._out = [("Set-Cookie", self._cookie_header(token))]
+            self.user = user
+            self._json(200, self._me())
+        elif path == "/api/auth/logout":
+            _accounts.end_session(self._token())
+            self._out = [("Set-Cookie", self._cookie_header("", end=True))]
+            self.user = None
+            self._json(200, self._me())
+        elif path == "/api/auth/profile":
+            if self.user is None:
+                raise AuthRequired()
+            self.user = _accounts.set_name(self.user["id"], body.get("name"))
+            self._json(200, self._me())
+        else:
+            self._json(404, {"error": "not found"})
+        return True
+
+    @staticmethod
+    def _int(body, key, optional=False):
+        value = body.get(key)
+        if value in (None, ""):
+            if optional:
+                return None
+            raise ValueError("%s is missing" % key)
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            raise ValueError("%s is not a number" % key)
+
+    def _club_post(self, path, body):
+        """Clubs, their boats and members, and the details of a session. True when `path` was one of them."""
+        if not (path.startswith("/api/clubs/") or path == "/api/session/meta"):
+            return False
+        if _accounts is None:
+            self._json(404, {"error": "accounts are off on this server"})
+            return True
+        user = self.user
+        if user is None:
+            raise AuthRequired()
+        extra = {}
+        if path == "/api/session/meta":
+            sid = str(body.get("id", ""))
+            row = _accounts.set_session_meta(
+                user, sid, title=body.get("title"), club_id=self._int(body, "club_id", True),
+                boat_id=self._int(body, "boat_id", True), crew=[int(i) for i in body.get("crew") or []],
+                visibility=str(body.get("visibility") or "private"))
+            if sid in _sessions and row["title"]:
+                _sessions[sid].name = row["title"]
+            self._json(200, {"id": sid})
+            return True
+        club = self._int(body, "club_id", path in ("/api/clubs/create", "/api/clubs/join"))
+        if path == "/api/clubs/create":
+            extra["id"] = _accounts.create_club(user, body.get("name"))
+        elif path == "/api/clubs/join":
+            extra["id"] = _accounts.join_club(user, body.get("code"))
+        elif path == "/api/clubs/leave":
+            _accounts.remove_member(user, club, user["id"])
+        elif path == "/api/clubs/rotate-code":
+            _accounts.rotate_code(user, club)
+        elif path == "/api/clubs/invite":
+            _accounts.invite(user, club, body.get("email"))
+        elif path == "/api/clubs/uninvite":
+            _accounts.uninvite(user, club, body.get("email"))
+        elif path == "/api/clubs/role":
+            _accounts.set_role(user, club, self._int(body, "user_id"), str(body.get("role", "")))
+        elif path == "/api/clubs/remove":
+            _accounts.remove_member(user, club, self._int(body, "user_id"))
+        elif path == "/api/clubs/boat":
+            extra["id"] = _accounts.save_boat(
+                user, club, boat_id=self._int(body, "boat_id", True), name=body.get("name"),
+                boat_class=body.get("class"), archived=body.get("archived"))
+        else:
+            self._json(404, {"error": "not found"})
+            return True
+        extra["clubs"] = _accounts.my_clubs(user)
+        self._json(200, extra)
+        return True
 
     def do_POST(self):
         url = urlparse(self.path)
         try:
+            self._load_user()
+            if not self._same_origin():
+                self._drain(int(self.headers.get("Content-Length", "0") or "0"))
+                self._json(403, {"error": "this request came from another site"})
+                return
             if url.path == "/api/upload":
                 self._upload()
                 return
             n = int(self.headers.get("Content-Length", "0") or "0")
             body = json.loads(self.rfile.read(n) or b"{}")
-            if url.path == "/api/admin/login":
-                try:
-                    token = admin_login(body.get("pin", ""))
-                except AdminLocked as wait:
-                    self._json(429, {"error": "too many wrong codes, try again in %s seconds" % wait, "wait": int(str(wait))})
-                except PermissionError:
-                    self._json(403, {"error": "that code is not right"})
-                else:
-                    self._json(200, {"token": token, "ttl": ADMIN_TTL})
+            if self._auth_post(url.path, body):
                 return
-            if url.path == "/api/admin/lock":
-                admin_logout(self.headers.get("X-Admin-Token", ""))
-                self._json(200, {"locked": True})
+            if self._club_post(url.path, body):
+                return
+            if url.path == "/api/session/rename":
+                sid = str(body.get("id", ""))
+                require_change(self.user, sid)
+                self._json(200, {"id": sid, "name": rename_session(sid, body.get("name", ""))})
+                return
+            if url.path == "/api/session/delete":
+                gone, failed = [], []
+                for sid in body.get("ids", []):
+                    try:
+                        require_change(self.user, str(sid))
+                        delete_session(str(sid))
+                        gone.append(str(sid))
+                    except FileNotFoundError:
+                        failed.append(str(sid))
+                self._json(200, {"deleted": gone, "failed": failed})
                 return
             if url.path == "/api/admin/rename":
                 if not self._admin_ok():
@@ -1898,6 +2188,9 @@ class Handler(BaseHTTPRequestHandler):
             if url.path != "/api/open":
                 self._json(404, {"error": "not found"})
                 return
+            if _accounts is not None:  # it reads any file in the recordings folder, other people's too
+                self._json(403, {"error": "opening a file by path is only for a viewer on your own computer"})
+                return
             path = str(body.get("path", "")).strip().strip('"')
             if not path or not os.path.isfile(path) or not _inside_root(path):
                 self._json(400, {"error": "that file is not in the recordings folder"})
@@ -1906,6 +2199,12 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, {"id": session.id, "name": session.name, "strokes": len(session.strokes)})
         except SessionLoading as exc:
             self._json(202, {"loading": True, "id": str(exc)})
+        except AuthRequired:
+            self._json(401, {"error": "sign in first", "auth": True})
+        except accounts.AuthError as exc:
+            self._json(exc.status, {"error": exc.message})
+        except mailer.MailError as exc:
+            self._json(502, {"error": str(exc)})
         except FileNotFoundError:
             self._json(404, {"error": "that is not a recording you uploaded, so it cannot be changed here"})
         except ValueError as exc:
@@ -1938,9 +2237,11 @@ def main():
         print("cannot use", _root, "(%s), using recordings instead" % exc)
         _root = "recordings"
         os.makedirs(_root, exist_ok=True)
+    start_accounts()
     server = ThreadingHTTPServer((host, port), Handler)
     url = "http://127.0.0.1:%d/" % port
     print("stroke viewer at", url)
+    print("accounts:", "on (sign in by e-mail code)" if _accounts is not None else "off (everything is open)")
     print("sessions from", os.path.abspath(_root), "(kept across restarts)" if storage_persistent() else "(lost on restart)")
     if args.open:
         threading.Timer(0.4, lambda: webbrowser.open(url)).start()

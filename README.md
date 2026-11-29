@@ -41,11 +41,15 @@ is already loaded.
 
 To load your own session, stop it on the tablet, plug the Tab5 into your
 computer with USB-C and press **Read from Tab5** (Chrome or Edge). Or press
-**Open files** and pick the files you copied off the SD card. Sessions you read
-in stay on the server, so they are there next time. The session button at the top
-opens a calendar: days with a session are marked, a day lists its sessions, and
-**All sessions** lists everything, newest first. You rename or delete sessions in
-the **Disk** tab, which asks for a code. Not built a device yet? Start with the
+**Open files** and pick the files you copied off the SD card. Loading your own
+sessions needs you to sign in: press **Sign in**, type your e-mail address and
+then the 6-digit code that is mailed to you. There is no password, and the first
+time makes your account. The guide and the demo race need no sign-in. Sessions you
+read in stay on the server, so they are there next time, and only you can open
+them. The session button at the top opens a calendar: days with a session are
+marked, a day lists its sessions, and **All sessions** lists everything, newest
+first. **Rename** and **Delete** next to it change your own sessions. Not built a
+device yet? Start with the
 [install page](https://fusiscaesar.github.io/Open-Row-Coach/).
 
 ## Hardware
@@ -745,8 +749,13 @@ Seconds without a GPS fix are left out of the GPX track.
    per minute of it and needs three. The lines are acceleration and speed against
    seconds from the catch; hover the chart for the values at that moment. The table
    gives each figure with its difference against the first ticked session, and marks
-   the best split and distance per stroke. A note typed under a session (rigging,
-   crew, boat) is kept in this browser only. Up to six sessions at once. On the
+   the best split and distance per stroke. Once you are in a club, the list can be
+   narrowed by club, boat, rower and date, and **Same boat as the open session** lists
+   every session in that boat, yours and your club mates', to compare crews or days
+   (it is the starting filter when the open session has a boat). A session that names
+   its crew is labelled with the rowers and the day. A note typed under a session
+   (rigging, say) is kept in this browser only and wins over that label. Up to six
+   sessions at once. On the
    hosted server only two analysed sessions stay in memory, so ticking one that was
    pushed out analyses it again (a long one takes up to a minute or two); sessions
    already shown stay in the page until it is reloaded.
@@ -782,11 +791,13 @@ Seconds without a GPS fix are left out of the GPX track.
    a short pause on each deploy instead of a zero-downtime switch. Plan on roughly
    25 sessions of 40 MB per GB. Things to know:
 
-   - Uploads are not tied to a user: anyone with the address sees every stored
-     session and can remove it. The welcome page says so.
-   - A session with the same name as a stored one replaces it, so after
-     reformatting the card (the tablet starts at S0001 again) read the new
-     sessions before the old name is reused, or remove the old one first.
+   - Every stored session belongs to the user who read it in, and only that user
+     can open it (see **Accounts** below). The files are stored with `-u<id>` added
+     to the name (`S0018_BBR_race-u3_imu.csv`), so two users who both have an
+     `S0018` do not meet.
+   - Reading the same file name in again as the same user replaces that session, so
+     after reformatting the card (the tablet starts at S0001 again) read the new
+     sessions before the old name is reused, or delete the old one first.
    - Uploads are refused with a clear message when less than 300 MB would be left
      on the disk. Remove sessions you no longer need.
    - `GET /api/config` tells the page whether storage is persistent (a mounted
@@ -808,15 +819,56 @@ Seconds without a GPS fix are left out of the GPX track.
    adds roughly 15 MB); it is skipped when the disk is nearly full, goes away with
    the session, and the Disk tab can clear all of it.
 
-   **Disk tab.** The first tab of the Settings window (the cogwheel at the top right). Shows how full the disk is and lists every stored session with
-   its size (including its saved analysis) and date (plus any loose files in the uploads folder). **Rename**
-   gives a session a name of your own (empty goes back to the file name; it is
-   kept in `<id>_name.txt` beside the recording) and the ticked ones can be
-   deleted. It asks for a code first. The server checks the code and hands
-   back a token that lasts 30 minutes; five wrong codes lock it for a minute. The
-   default code is `9487`, which is in this public source, so set `ADMIN_PIN` on
-   the host to your own (Render: Environment). Renaming and deleting are only
-   possible through the Disk tab: without the code the server refuses them.
+   **Disk tab.** A tab of the Settings window (the cogwheel at the top right, next to
+   Clubs), which only the site admins see. Shows how full the disk is and lists every stored
+   session with its owner, size (including its saved analysis) and date (plus any loose
+   files in the uploads folder). **Rename** gives a session a name of your own (empty
+   goes back to the file name) and the ticked ones can be deleted. The site admins are
+   the e-mail addresses in `SITE_ADMINS`. Everybody else renames and deletes their own
+   sessions with the **Rename** and **Delete** buttons in the toolbar.
+
+   **Accounts.** Signing in is by e-mail: `POST /api/auth/request` mails a 6-digit code
+   (it works for 10 minutes, five wrong tries throw it away, and the number of codes
+   per address, per visitor and in all is limited), `POST /api/auth/verify` swaps the
+   right code for a cookie (`orc_session`, HttpOnly, SameSite=Lax, 60 days of use).
+   Users, codes and who owns which session are in `accounts.db` (SQLite) next to the
+   recordings, so they live on the same disk; `python tools/accounts.py --selftest`
+   checks the rules. Every call that reads a session checks that the user may open it
+   and answers 404 when not. The demo recording is open to everybody. Settings on the host:
+
+   | Variable | What it does |
+   | --- | --- |
+   | `RESEND_API_KEY` | API key of [Resend](https://resend.com), which sends the code over HTTPS (it works on every Render plan; outbound SMTP does not). The sender domain has to be verified there |
+   | `MAIL_FROM` | Sender, default `OpenRowCoach <login@openrowcoach.com>` |
+   | `SITE_ADMINS` | e-mail addresses (comma separated) that may use the Disk tab |
+   | `LEGACY_OWNER_EMAIL` | sessions stored before there were accounts have no owner and stay hidden; this user gets them (as the owner) the next time they sign in |
+   | `AUTH` | `1` or `0` forces accounts on or off. The default is on when hosted (`PORT` is set) and off on your own computer, where everything works as it did before. With accounts on and no `RESEND_API_KEY` on your own computer, the sign-in code is printed in the console instead of mailed |
+
+   **Clubs, boats and sharing.** Anyone signed in can start a club (Settings → Clubs) and
+   becomes its admin. Admins add the club's boats (name and class: 1x, 2x, 2-, 4x, 4-, 4+,
+   8+), invite members by e-mail (the invitation is taken when that address signs in) or
+   share the 8-character join code, make other members admin, and remove members. The last
+   admin cannot leave while others are in the club; the last member leaving ends it. Members
+   see the boats and each other's names; addresses, invitations and the join code are for
+   admins only. One account can be in up to 10 clubs.
+
+   The person who reads a recording in says, in the **Session details** window (it opens
+   after reading, and from **Details** in the Overview), which club and boat it was, who
+   rowed (members of that club) and who may see it:
+
+   | Visibility | Who sees the session |
+   | --- | --- |
+   | Private (default) | the owner and the crew |
+   | Club | the owner, the crew and every member of that club |
+
+   Only the owner changes the details, renames or deletes a session (and a site admin). When
+   someone leaves a club, their sessions in it become private again and lose the club and
+   boat, the crew keeps seeing them. Sharing never reaches other clubs. The session list has
+   **Mine** and **From my clubs** filters and shows boat, crew and a private/club tag. The
+   API is `GET /api/clubs`, `POST /api/clubs/{create,join,leave,rotate-code,invite,uninvite,role,remove,boat}`
+   and `POST /api/session/meta`; `GET /api/sessions` carries `club`, `boat`, `crew` and
+   `visibility` of each session. `python tools/accounts.py --selftest` covers the
+   visibility rules for the owner, crew, club mates, other clubs and signed-out visitors.
 
 ## Serial tools
 
