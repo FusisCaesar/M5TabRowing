@@ -1188,7 +1188,13 @@ body.page-compare #compare { display: grid; }
 #meta { width: min(460px, 94vw); padding: 20px; }
 #meta h2 { margin: 0 0 6px; font-size: 18px; }
 #meta form { display: flex; flex-direction: column; gap: 12px; }
-#meta input[type=text], #meta select { width: 100%; }
+#meta input[type=text], #meta input[type=email], #meta select { width: 100%; }
+#meta .cl-form input { width: auto; }
+.sd-newboat { display: flex; gap: 8px; }
+.sd-newboat input { flex: 1 1 auto; min-width: 0; }
+.sd-newboat select { flex: 0 0 auto; width: auto; }
+.sd-extra { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 10px; }
+.sd-extra h3 { margin: 0 0 4px; font-size: 14px; }
 #meta fieldset { border: 1px solid var(--line); border-radius: 8px; margin: 0; padding: 8px 12px 10px; display: flex; flex-direction: column; gap: 6px; }
 #meta legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
 #meta fieldset small { color: var(--muted); font-size: 12px; }
