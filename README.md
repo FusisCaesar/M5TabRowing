@@ -2,20 +2,22 @@
   <img src="branding/logo.svg" alt="OpenRowCoach" height="72">
 </p>
 
-# M5Tab Rowing
+# OpenRowCoach
 
-A SpeedCoach-style rowing monitor for the M5Stack Tab5 (ESP32-P4). Stroke rate
-comes from the built-in BMI270 accelerometer; split, distance and distance per
-stroke come from a GPS unit on the Grove port; heart rate from any Bluetooth
-chest strap or a Garmin watch broadcasting HR. The built-in camera looks toward
-the bow, offline waterway maps sit on the microSD card, and every session is
-logged there for on-device review or GPX/TCX export. Runs standalone.
+An open-source, SpeedCoach-style rowing monitor with stroke analysis. It is not
+tied to one device: today it runs on the M5Stack Tab5 (ESP32-P4), and other
+ESP hardware can follow. On the Tab5, stroke rate comes from the built-in
+BMI270 accelerometer; split, distance and distance per stroke come from a GPS
+unit on the Grove port; heart rate from any Bluetooth chest strap or a Garmin
+watch broadcasting HR. The built-in camera looks toward the bow, offline
+waterway maps sit on the microSD card, and every session is logged there for
+on-device review or GPX/TCX export. Runs standalone.
 
 ![Main screen](shots/main.png)
 
 ## Analyse your rowing online
 
-**[m5tab-stroke.onrender.com](https://m5tab-stroke.onrender.com/)** is a web app
+**[openrowcoach.com](https://openrowcoach.com/)** is a web app
 for looking at a session after you have rowed it. You do not need to install
 anything or know how to code, and you can try it without a device: a demo race
 is already loaded.
@@ -614,7 +616,7 @@ or RTC).
 
 ## Exporting to Strava or Garmin Connect
 
-The easy way: open the session on the [analysis site](https://m5tab-stroke.onrender.com/)
+The easy way: open the session on the [analysis site](https://openrowcoach.com/)
 and press **Download GPX**. The command line below does the same for many sessions at once.
 
 Fetch the session (or copy it with a card reader), then write GPX and TCX files
