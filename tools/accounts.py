@@ -144,6 +144,7 @@ CLUB_NAME_MAX = 60
 BOAT_NAME_MAX = 40
 MAX_CLUBS = 10            # clubs one user can be in
 MAX_INVITES = 100         # open invitations of one club
+MAX_BOATS = 100           # boats of one club, archived ones included
 JOIN_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # no 0/O or 1/I
 JOIN_LENGTH = 8
 LIMIT_JOIN = (10, 15 * 60)  # join codes tried by one user
@@ -624,9 +625,15 @@ class Accounts:
                 c.execute("DELETE FROM clubs WHERE id=?", (club_id,))
 
     def save_boat(self, user, club_id, boat_id=None, name=None, boat_class=None, archived=None):
-        """Adds a boat (no boat_id) or changes one."""
+        """Adds a boat (no boat_id), which any member of the club may do while saying which boat a session
+        was rowed in, or changes one (rename, class, archive), which only the admins may."""
         with self._db() as c:
-            self._need_admin(c, club_id, user)
+            if boat_id is None:
+                self._admin_of(c, club_id, user)
+                if c.execute("SELECT COUNT(*) FROM boats WHERE club_id=?", (club_id,)).fetchone()[0] >= MAX_BOATS:
+                    raise AuthError(400, "the club has the most boats it can have")
+            else:
+                self._need_admin(c, club_id, user)
             if boat_class is not None and boat_class not in BOAT_CLASSES:
                 raise AuthError(400, "the boat class is one of " + ", ".join(BOAT_CLASSES))
             try:
@@ -788,9 +795,13 @@ def _selftest():
         check("an invitation can be withdrawn", a.my_clubs(anna)[0]["invites"] == [])
 
         # boats
-        check("a member cannot add a boat", raises(lambda: a.save_boat(zoe, club, name="X"), 403))
+        check("a stranger cannot add a boat", raises(lambda: a.save_boat(boss, club, name="X"), 404))
+        member_boat = a.save_boat(zoe, club, name="Zoe's pick", boat_class="1x")
+        check("a member can add a boat", any(b["id"] == member_boat for b in a.my_clubs(zoe)[0]["boats"]))
+        check("a member cannot change a boat", raises(lambda: a.save_boat(zoe, club, boat_id=member_boat, name="Renamed"), 403))
+        a.save_boat(anna, club, boat_id=member_boat, archived=True)
         boat = a.save_boat(anna, club, name=" Stern ", boat_class="4x")
-        check("admin adds a boat", a.my_clubs(zoe)[0]["boats"] == [{"id": boat, "name": "Stern", "class": "4x", "archived": False}])
+        check("admin adds a boat", {"id": boat, "name": "Stern", "class": "4x", "archived": False} in a.my_clubs(zoe)[0]["boats"])
         check("same boat name refused", raises(lambda: a.save_boat(anna, club, name="stern") and a.save_boat(anna, club, name="Stern"), 409))
         check("bad class refused", raises(lambda: a.save_boat(anna, club, name="Y", boat_class="9x"), 400))
         a.save_boat(anna, club, boat_id=boat, name="Stern II", archived=False)

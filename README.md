@@ -852,9 +852,14 @@ Seconds without a GPS fix are left out of the GPX track.
    see the boats and each other's names; addresses, invitations and the join code are for
    admins only. One account can be in up to 10 clubs.
 
-   The person who reads a recording in says, in the **Session details** window (it opens
-   after reading, and from **Details** in the Overview), which club and boat it was, who
-   rowed (members of that club) and who may see it:
+   Any member can add a boat, but only admins rename or archive one.
+
+   The person who reads a recording in says, in the **Session details** window, which club
+   and boat it was, who rowed (members of that club) and who may see it. It opens after
+   every recording that is read in, and from **Details** in the toolbar (or the Overview)
+   for a session you already have. In it you can pick the boat or type a new one, start or
+   join a club if you have none yet, and, as an admin, invite a team mate by e-mail
+   (they can be added to the crew once they have signed in):
 
    | Visibility | Who sees the session |
    | --- | --- |
