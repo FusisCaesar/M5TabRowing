@@ -66,6 +66,8 @@ STATIC = {
     "/settings.js": ("settings.js", "text/javascript; charset=utf-8"),
     "/picker.js": ("picker.js", "text/javascript; charset=utf-8"),
     "/style.css": ("style.css", "text/css; charset=utf-8"),
+    "/logo-dark.svg": ("logo-dark.svg", "image/svg+xml"),
+    "/logo-mark.svg": ("logo-mark.svg", "image/svg+xml"),
     "/vendor/leaflet.js": ("vendor/leaflet.js", "text/javascript; charset=utf-8"),
     "/vendor/leaflet.css": ("vendor/leaflet.css", "text/css; charset=utf-8"),
 }

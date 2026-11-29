@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="branding/logo.svg" alt="OpenRowCoach" height="72">
+</p>
+
 # M5Tab Rowing
 
 A SpeedCoach-style rowing monitor for the M5Stack Tab5 (ESP32-P4). Stroke rate

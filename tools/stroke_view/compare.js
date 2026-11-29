@@ -5,7 +5,7 @@
 // per-rate averages are kept in the page, so ticking sessions on and off is instant.
 
 const CMP_MAX = 6;
-const CMP_COLORS = ["#1d4e89", "#c4552a", "#1f7a4d", "#7b3f98", "#b8860b", "#0e7c86"];
+const CMP_COLORS = ["#12899b", "#c4552a", "#1f7a4d", "#7b3f98", "#b8860b", "#2f6fa3"];
 
 Object.assign(CHROME.en, { pageCompare: "Compare" });
 Object.assign(CHROME.nl, { pageCompare: "Vergelijk" });
@@ -119,7 +119,7 @@ function cmpSaveLabels() {
 
 function cmpColor(id) {
   const i = cmp.sel.indexOf(id);
-  return i < 0 ? "#b7ad9e" : CMP_COLORS[i % CMP_COLORS.length];
+  return i < 0 ? "#a9bcc8" : CMP_COLORS[i % CMP_COLORS.length];
 }
 
 function cmpName(id) {
@@ -555,7 +555,7 @@ function cmpDraw(series, spm) {
   ctx.textBaseline = "top";
   for (const t of ticks.times) {
     const x = X(t);
-    ctx.strokeStyle = "#d9d2c5";
+    ctx.strokeStyle = "#cbd8df";
     ctx.beginPath();
     ctx.moveTo(x, bottom);
     ctx.lineTo(x, bottom + 4);
@@ -565,9 +565,9 @@ function cmpDraw(series, spm) {
 
   if (cmp.hover != null && cmp.hover >= t0 && cmp.hover <= t1) {
     const t = cmp.hover;
-    vline(t, "rgba(28,25,21,0.45)", null, 1);
+    vline(t, "rgba(11,60,93,0.45)", null, 1);
     const c = cmpCopy();
-    const lines = [{ text: c.time(t), color: "#4a443a" }];
+    const lines = [{ text: c.time(t), color: "#34546b" }];
     for (const s of series) {
       const cv = s.row.curve;
       const a = sampleAt(cv.t, cv.a, t);
@@ -600,7 +600,7 @@ function cmpDraw(series, spm) {
         ctx.fillStyle = l.color;
         ctx.fillRect(bx + 8, y - 4, 8, 8);
       }
-      ctx.fillStyle = i === 0 ? l.color : "#1c1915";
+      ctx.fillStyle = i === 0 ? l.color : "#0b3c5d";
       ctx.fillText(l.text, bx + (i === 0 ? 8 : 22), y);
     });
   }

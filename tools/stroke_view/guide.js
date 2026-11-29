@@ -404,9 +404,9 @@ const GUIDE = {
   },
 };
 
-const GUIDE_INK = "#1c1915";
+const GUIDE_INK = "#0b3c5d";
 const GUIDE_HOT = "#9a3412";
-const GUIDE_AXES = { surge: "#1d4e89", sway: "#b86a10", yaw: "#8a6d1d", roll: "#0e7c86" };
+const GUIDE_AXES = { surge: "#12899b", sway: "#b86a10", yaw: "#8a6d1d", roll: "#2f6fa3" };
 
 const guide = {
   lang: null,
@@ -561,7 +561,7 @@ function axesSvg(c) {
     "<defs>" + arrow("g-a-surge", col.surge) + arrow("g-a-sway", col.sway) + arrow("g-a-yaw", col.yaw) + arrow("g-a-roll", col.roll) + "</defs>" +
     '<text class="g-view" x="20" y="22">' + a.top + "</text>" +
     // hull from above, bow to the right
-    '<path d="M40 118 C90 92 250 92 330 118 C250 144 90 144 40 118 Z" fill="#faf8f3" stroke="' + GUIDE_INK + '" stroke-width="2"/>' +
+    '<path d="M40 118 C90 92 250 92 330 118 C250 144 90 144 40 118 Z" fill="#f6fafc" stroke="' + GUIDE_INK + '" stroke-width="2"/>' +
     '<path d="M330 118 C345 118 352 118 360 118" stroke="' + GUIDE_INK + '" stroke-width="2" fill="none"/>' +
     '<text class="g-small" x="364" y="122">' + a.bow + "</text>" +
     '<line x1="70" y1="64" x2="300" y2="64" stroke="' + col.surge + '" stroke-width="3" marker-end="url(#g-a-surge)"/>' +
@@ -573,7 +573,7 @@ function axesSvg(c) {
     // hull from behind, tipped
     '<text class="g-view" x="450" y="22">' + a.rear + "</text>" +
     '<line x1="440" y1="170" x2="620" y2="170" stroke="#9db8d3" stroke-width="2" stroke-dasharray="5 5"/>' +
-    '<g transform="rotate(10 530 150)"><path d="M480 128 C480 176 580 176 580 128 Z" fill="#faf8f3" stroke="' + GUIDE_INK + '" stroke-width="2"/>' +
+    '<g transform="rotate(10 530 150)"><path d="M480 128 C480 176 580 176 580 128 Z" fill="#f6fafc" stroke="' + GUIDE_INK + '" stroke-width="2"/>' +
     '<line x1="530" y1="128" x2="530" y2="84" stroke="' + GUIDE_INK + '" stroke-width="2"/><circle cx="530" cy="80" r="7" fill="' + GUIDE_INK + '"/></g>' +
     '<path d="M474 64 A62 62 0 0 1 590 64" fill="none" stroke="' + col.roll + '" stroke-width="3" marker-start="url(#g-a-roll)" marker-end="url(#g-a-roll)"/>' +
     '<text class="g-lab" x="532" y="44" text-anchor="middle" fill="' + col.roll + '">' + a.roll + "</text></svg>";
@@ -677,7 +677,7 @@ function exampleDraw() {
     ctx.globalAlpha = 1;
     const name = g.phaseNames[p];
     if (named && X(u1) - X(u0) > ctx.measureText(name).width + 8) {
-      ctx.fillStyle = "#4a443a";
+      ctx.fillStyle = "#34546b";
       ctx.fillText(name, (X(u0) + X(u1)) / 2, aT + 5);
     }
   }
@@ -739,7 +739,7 @@ function exampleDraw() {
   // the marks, then the numbered bubbles
   const m = d.markers;
   ctx.lineWidth = 1.5;
-  ctx.strokeStyle = "rgba(28, 25, 21, 0.55)";
+  ctx.strokeStyle = "rgba(11, 60, 93, 0.55)";
   if (m.width_l != null && m.width_r != null && m.half_level != null) {
     ctx.beginPath();
     ctx.moveTo(X(m.width_l), Ya(m.half_level));
@@ -770,7 +770,7 @@ function exampleDraw() {
     const py = (mk.panel === "a" ? Ya : Yv)(mk.y);
     const bx = Math.max(L + 12, Math.min(w - R - 12, px + mk.dx));
     const by = py + mk.dy;
-    ctx.strokeStyle = hot ? GUIDE_HOT : "rgba(28, 25, 21, 0.55)";
+    ctx.strokeStyle = hot ? GUIDE_HOT : "rgba(11, 60, 93, 0.55)";
     ctx.lineWidth = hot ? 2 : 1.25;
     ctx.beginPath();
     ctx.moveTo(px, py);
