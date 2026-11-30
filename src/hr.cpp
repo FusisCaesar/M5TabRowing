@@ -75,10 +75,64 @@ portMUX_TYPE hrAddrMux = portMUX_INITIALIZER_UNLOCKED;
 uint8_t hrAddr[6] = {0};
 bool hrAddrValid = false;
 
+// The raw advertisement (plus scan response) of a heart rate sensor that also has a name: the 0x180D service in a
+// service list, or the Heart Rate Sensor appearance. The callbacks get the raw payload (no parsing, which in
+// this BLE library leaves the payload empty for the other listeners).
+bool hrSensorName(const uint8_t* p, size_t n, char* name, size_t nameLen) {
+    if (!p) return false;
+    bool isHr = false, hasName = false;
+    for (size_t i = 0; i + 1 < n;) {
+        uint8_t len = p[i];
+        if (len == 0 || i + 1 + len > n) break;
+        uint8_t type = p[i + 1];
+        const uint8_t* v = p + i + 2;
+        size_t vl = len - 1;
+        if (type == 0x02 || type == 0x03) {
+            for (size_t k = 0; k + 1 < vl; k += 2)
+                if (v[k] == 0x0D && v[k + 1] == 0x18) isHr = true;
+        } else if (type == 0x19 && vl >= 2) {
+            if ((uint16_t)(v[0] | (v[1] << 8)) >> 6 == 13) isHr = true;
+        } else if (type == 0x08 || type == 0x09) {
+            size_t c = vl < nameLen - 1 ? vl : nameLen - 1;
+            memcpy(name, v, c);
+            name[c] = 0;
+            hasName = true;
+        }
+        i += 1 + len;
+    }
+    return isHr && hasName;
+}
+
+// Looking for the saved heart rate sensor by name while the endless scan keeps running (see rescanSaved()).
+// Filled by the advertisement callback, under hrAddrMux.
+struct Candidate {
+    bool on = false;
+    bool have = false;
+    char want[24] = "";
+    char name[24] = "";
+    char addr[18] = "";
+    uint8_t type = 0;
+    int rssi = -1000;
+};
+Candidate cand;
+
 class AdvertCallbacks : public BLEAdvertisedDeviceCallbacks {
     void onResult(BLEAdvertisedDevice d) override {
         lastAdvertMs = millis();
         BLEAddress a = d.getAddress();
+        char hrName[24];
+        if (cand.on && hrSensorName(d.getPayload(), d.getPayloadLength(), hrName, sizeof(hrName))) {
+            String addrText = a.toString().c_str();
+            portENTER_CRITICAL(&hrAddrMux);
+            if (strcmp(hrName, cand.want) == 0 && d.getRSSI() > cand.rssi) {
+                cand.have = true;
+                cand.rssi = d.getRSSI();
+                cand.type = d.getAddressType();
+                strlcpy(cand.name, hrName, sizeof(cand.name));
+                strlcpy(cand.addr, addrText.c_str(), sizeof(cand.addr));
+            }
+            portEXIT_CRITICAL(&hrAddrMux);
+        }
         bool hrSensor;
         portENTER_CRITICAL(&hrAddrMux);
         hrSensor = hrAddrValid && memcmp(hrAddr, a.getNative(), 6) == 0;
@@ -217,7 +271,49 @@ bool isHrSensor(BLEAdvertisedDevice& d) {
 
 // Pairing: the strongest sensor in range wins. Rescan (byName): find the saved sensor again after
 // it changed its address.
+// Finds the saved sensor again by name, with the scan's callbacks still running. A blocking scan() would leave
+// the button and the oar sensors deaf for its whole length (every seat shows offline), because the results of a
+// blocking scan are only kept in its own list when no callback is set. Active, so the name in the scan
+// response is seen too.
+bool rescanSaved(uint32_t seconds) {
+    remoteScanStop();
+    BLEScan* scan = BLEDevice::getScan();
+    scan->setActiveScan(true);
+    scan->setInterval(100);
+    scan->setWindow(100);
+    portENTER_CRITICAL(&nameMux);
+    strlcpy(cand.want, savedName, sizeof(cand.want));
+    portEXIT_CRITICAL(&nameMux);
+    portENTER_CRITICAL(&hrAddrMux);
+    cand.have = false;
+    cand.rssi = -1000;
+    cand.on = true;
+    portEXIT_CRITICAL(&hrAddrMux);
+    scan->setAdvertisedDeviceCallbacks(&advertCallbacks, true, false);
+    bool started = scan->start(0, nullptr, false);
+    for (uint32_t t0 = millis(); started && millis() - t0 < seconds * 1000; vTaskDelay(pdMS_TO_TICKS(50))) {
+    }
+    if (started) scan->stop();
+    cand.on = false;
+    scan->setAdvertisedDeviceCallbacks(nullptr, false, true);
+    scan->clearResults();
+    scan->setActiveScan(false);
+    portENTER_CRITICAL(&hrAddrMux);
+    bool have = cand.have;
+    char addr[18], name[24];
+    uint8_t type = cand.type;
+    int rssi = cand.rssi;
+    strlcpy(addr, cand.addr, sizeof(addr));
+    strlcpy(name, cand.name, sizeof(name));
+    portEXIT_CRITICAL(&hrAddrMux);
+    if (!have || savedAddr == addr) return false;
+    store(addr, type, name);
+    Serial.printf("[hr] found again at %s '%s' rssi %d\n", addr, name, rssi);
+    return true;
+}
+
 bool scanFor(uint32_t seconds, bool byName) {
+    if (byName && wantBackgroundScan()) return rescanSaved(seconds);
     remoteScanStop();
     BLEScan* scan = BLEDevice::getScan();
     scan->setActiveScan(true);
