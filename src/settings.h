@@ -21,6 +21,8 @@ enum class TileMetric : uint8_t {
     Dtt,      // metres to the selected target, or remaining along the selected segment
     Ttt,      // that distance at the current speed
     Finish,   // that distance at the average split
+    StrokeGraph,  // the stroke analysis graph (acceleration, speed, phases), see the Stroke screen
+    Oars,         // oar angles and how far apart the seats are (oar sensors)
     Count
 };
 constexpr int TILE_SLOTS = 8;

@@ -19,6 +19,10 @@
 #include "track.h"
 #include "ui.h"
 
+// The screens are drawn from loop(). The picture tiles on the Main screen (stroke graph, oars) draw deeper than the
+// default 8 KB allows (stack protection fault).
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+
 void setup() {
     auto c = M5.config();
     c.serial_baudrate = 115200;

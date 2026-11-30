@@ -218,6 +218,13 @@ heart rate, rec:drive below.
 | DTT | target or segment name | metres to the selected target. With a segment this is **DTS** (to the start line) until the boat crosses it, then **DTF** (still left along the points). `--` until one is selected and a position is known |
 | TTT | target or segment name | that distance at the current speed (**TTS** / **TTF** for a segment). `--` when nearly stopped |
 | FINISH | target or segment name | that distance at the session average split. Before a segment's start line the label is **START**. `--` until the session has an average |
+| STROKE | drive / recovery s | the stroke analysis graph of the Stroke screen: acceleration with the phase bands, and in a big tile the boat speed and a time scale below it. Small tiles show the acceleration only |
+| OARS | seats online | the oar sensors: the oar angles live, and per seat how late the catch and finish are compared with the stroke seat, plus the arc. The header has how far apart the crew is. A small red or orange dot on a seat is a low stick battery. Small tiles show a dot per seat on a line for the catch and one for the finish. Shows "No oar sensors paired" without sticks |
+
+The last two are pictures and fit best in the big tiles. They are at the end of the list, so tap the left half of the
+first tile (**SPLIT**) to reach **OARS**, and again for **STROKE**.
+
+![Stroke and oars tiles](shots/tiles_stroke_oars.png)
 
 **PIP** cycles the picture-in-picture pane through **OFF**, **CAMERA** and
 **MAP**. Tap the pane (not a metric tile) to switch between picture-in-picture
