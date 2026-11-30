@@ -1270,21 +1270,23 @@ void drawPlot(const metrics::View& v) {
 
 // ---- settings screen -------------------------------------------------------
 
-enum SettingRow { S_AUTO, S_K, S_FLOOR, S_RAW, S_FUSION, S_RATIO, S_CAM_MIRROR, S_THEME, S_FLIP, S_BRIGHT, S_HR, S_GPS, S_REMOTE, S_OARS, S_COUNT };
+enum SettingRow { S_AUTO, S_K, S_FLOOR, S_RAW, S_FUSION, S_RATIO, S_CAM_MIRROR, S_THEME, S_FLIP, S_BRIGHT, S_HR, S_GPS, S_REMOTE, S_OARS, S_LANG, S_COUNT };
 constexpr int SET_TAB_H = 72, SET_ROW_H = 90, SET_ROWS = 5;
 constexpr int SET_ICON = 74, SET_PLUS_X = W - 20 - SET_ICON, SET_MINUS_X = SET_PLUS_X - 16 - SET_ICON;
 constexpr int SET_SWITCH_W = 130, SET_SWITCH_H = 60, SET_TEXT_BTN_W = 190;
 
 struct SettingsTab {
     const char* name;
-    int rows[SET_ROWS];  // -1 = empty slot
+    // Per screen row the setting in the left half, or in the whole row when the second is -1. Two settings share a
+    // row, each in half the width. -1, -1 = empty row.
+    int rows[SET_ROWS][2];
 };
 constexpr SettingsTab SET_TABS[] = {
-    {"STROKE", {S_AUTO, S_K, S_FLOOR, S_RATIO, -1}},
-    {"DISPLAY", {S_THEME, S_BRIGHT, S_FLIP, S_CAM_MIRROR, S_REMOTE}},
-    {"SENSORS", {S_HR, S_FUSION, S_RAW, S_GPS, S_OARS}},
-    {"WIFI", {-1, -1, -1, -1, -1}},
-    {"SYSTEM", {-1, -1, -1, -1, -1}},
+    {"STROKE", {{S_AUTO, -1}, {S_K, -1}, {S_FLOOR, -1}, {S_RATIO, -1}, {-1, -1}}},
+    {"DISPLAY", {{S_THEME, S_BRIGHT}, {S_FLIP, S_CAM_MIRROR}, {S_LANG, -1}, {S_REMOTE, -1}, {-1, -1}}},
+    {"SENSORS", {{S_HR, -1}, {S_FUSION, -1}, {S_RAW, -1}, {S_GPS, -1}, {S_OARS, -1}}},
+    {"WIFI", {{-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}}},
+    {"SYSTEM", {{-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}}},
 };
 constexpr int SET_TAB_COUNT = sizeof(SET_TABS) / sizeof(SET_TABS[0]);
 constexpr int TAB_WIFI = 3, TAB_SYSTEM = 4;
@@ -1337,10 +1339,11 @@ void settingText(int row, char* label, size_t ln, char* value, size_t vn) {
         case S_RAW: snprintf(label, ln, "Raw IMU logging (100 Hz)"); snprintf(value, vn, "%s", s.rawLog ? "ON" : "OFF"); break;
         case S_FUSION: snprintf(label, ln, "GPS+IMU fusion for distance/stroke"); snprintf(value, vn, "%s", s.fusion ? "ON" : "OFF"); break;
         case S_RATIO: snprintf(label, ln, "Rec:drive target shift (2.5 at 20 spm)"); snprintf(value, vn, "%+.1f", s.ratioShift); break;
-        case S_CAM_MIRROR: snprintf(label, ln, "Camera mirror image (like a mirror)"); snprintf(value, vn, "%s", s.camMirror ? "ON" : "OFF"); break;
+        case S_CAM_MIRROR: snprintf(label, ln, "Camera mirror"); snprintf(value, vn, "%s", s.camMirror ? "ON" : "OFF"); break;
         case S_THEME: snprintf(label, ln, "Theme"); snprintf(value, vn, "%s", s.dayTheme ? "DAY" : "NIGHT"); break;
         case S_FLIP: snprintf(label, ln, "Rotate screen 180"); snprintf(value, vn, "%s", s.flip ? "ON" : "OFF"); break;
         case S_BRIGHT: snprintf(label, ln, "Brightness"); snprintf(value, vn, "%d%%", s.brightness * 100 / 255); break;
+        case S_LANG: snprintf(label, ln, "Language"); snprintf(value, vn, "%s", i18n::tr(i18n::LangName)); break;
         case S_HR:
             snprintf(label, ln, "Heart rate sensor (Bluetooth)");
             if (hr::pairing()) snprintf(value, vn, "SCAN...");
@@ -1377,6 +1380,7 @@ void settingText(int row, char* label, size_t ln, char* value, size_t vn) {
 
 const char* settingButton(int row) {
     if (row == S_GPS || row == S_OARS) return "OPEN";
+    if (row == S_LANG) return "CHANGE";
     if (row == S_HR) {
         if (hr::pairing()) return "...";
         return hr::hasSaved() ? "FORGET" : "PAIR";
@@ -1409,55 +1413,71 @@ void drawSettingsTabs() {
     fb::push(c, 0, BAR_H);
 }
 
-void drawSettingRow(int slot, int r) {
-    char label[48], value[24], key[96];
-    if (r < 0) {
-        label[0] = value[0] = 0;
-        snprintf(key, sizeof(key), "empty");
+// One setting in a cell of the row: the whole width, or half of it when two settings share the row.
+void drawSettingCell(M5Canvas& c, int r, int x0, int cw) {
+    char label[48], value[24];
+    settingText(r, label, sizeof(label), value, sizeof(value));
+    const int right = x0 + cw - 20;
+    const int plusX = right - SET_ICON, minusX = plusX - 16 - SET_ICON;
+    int mid = SET_ROW_H / 2, by = (SET_ROW_H - SET_ICON) / 2;
+    c.setFont(&fonts::FreeSansBold18pt7b);
+    c.setTextSize(1);
+    c.setTextDatum(middle_left);
+    c.setTextColor(th->fg);
+    c.drawString(label, x0 + 24, mid);
+    c.setTextDatum(middle_right);
+    c.setTextColor(th->accent);
+    auto iconButton = [&](int x, icons::Icon icon) {
+        c.fillSmoothRoundRect(x, by, SET_ICON, SET_ICON, 16, th->btn);
+        icons::draw(c, icon, x + SET_ICON / 2, by + SET_ICON / 2, 34, th->btnText, th->btn);
+    };
+    if (isNumeric(r)) {
+        c.drawString(value, minusX - 24, mid);
+        iconButton(minusX, icons::Icon::Minus);
+        iconButton(plusX, icons::Icon::Plus);
+    } else if (r == S_THEME) {
+        bool day = settings::get().dayTheme;
+        c.drawString(day ? "Day" : "Night", plusX - 24, mid);
+        iconButton(plusX, day ? icons::Icon::Sun : icons::Icon::Moon);
+    } else if (r == S_HR || r == S_GPS || r == S_REMOTE || r == S_OARS || r == S_LANG) {
+        int bx = right - SET_TEXT_BTN_W;
+        c.drawString(value, bx - 24, mid);
+        c.fillSmoothRoundRect(bx, by, SET_TEXT_BTN_W, SET_ICON, 16, th->btn);
+        c.setTextDatum(middle_center);
+        c.setTextColor(th->btnText);
+        c.drawString(settingButton(r), bx + SET_TEXT_BTN_W / 2, mid);
     } else {
+        icons::drawSwitch(c, right - SET_SWITCH_W, (SET_ROW_H - SET_SWITCH_H) / 2, SET_SWITCH_W, SET_SWITCH_H,
+                          switchState(r) == 1, th->accent, th->btn, th->bg);
+    }
+}
+
+void drawSettingRow(int slot, int left, int rightRow) {
+    char label[48], value[24], key[160];
+    int pos = 0;
+    for (int r : {left, rightRow}) {
+        if (r < 0) {
+            pos += snprintf(key + pos, sizeof(key) - pos, "-|");
+            continue;
+        }
         settingText(r, label, sizeof(label), value, sizeof(value));
-        snprintf(key, sizeof(key), "%d|%s|%s|%s", r, label, value, settingButton(r));
+        pos += snprintf(key + pos, sizeof(key) - pos, "%d|%s|%s|%s|", r, label, value, settingButton(r));
     }
     if (!changed(setRowCache[slot], key)) return;
     M5Canvas& c = setC;
     c.fillSprite(th->bg);
-    if (r >= 0) {
-        int mid = SET_ROW_H / 2, by = (SET_ROW_H - SET_ICON) / 2;
+    if (left >= 0) {
         c.drawFastHLine(0, SET_ROW_H - 1, W, th->dim);
-        c.setFont(&fonts::FreeSansBold18pt7b);
-        c.setTextSize(1);
-        c.setTextDatum(middle_left);
-        c.setTextColor(th->fg);
-        c.drawString(label, 24, mid);
-        c.setTextDatum(middle_right);
-        c.setTextColor(th->accent);
-        auto iconButton = [&](int x, icons::Icon icon) {
-            c.fillSmoothRoundRect(x, by, SET_ICON, SET_ICON, 16, th->btn);
-            icons::draw(c, icon, x + SET_ICON / 2, by + SET_ICON / 2, 34, th->btnText, th->btn);
-        };
-        if (isNumeric(r)) {
-            c.drawString(value, SET_MINUS_X - 24, mid);
-            iconButton(SET_MINUS_X, icons::Icon::Minus);
-            iconButton(SET_PLUS_X, icons::Icon::Plus);
-        } else if (r == S_THEME) {
-            bool day = settings::get().dayTheme;
-            c.drawString(day ? "Day" : "Night", SET_PLUS_X - 24, mid);
-            iconButton(SET_PLUS_X, day ? icons::Icon::Sun : icons::Icon::Moon);
-        } else if (r == S_HR || r == S_GPS || r == S_REMOTE || r == S_OARS) {
-            int bx = W - 20 - SET_TEXT_BTN_W;
-            c.drawString(value, bx - 24, mid);
-            c.fillSmoothRoundRect(bx, by, SET_TEXT_BTN_W, SET_ICON, 16, th->btn);
-            c.setTextDatum(middle_center);
-            c.setTextColor(th->btnText);
-            c.drawString(settingButton(r), bx + SET_TEXT_BTN_W / 2, mid);
+        if (rightRow >= 0) {
+            drawSettingCell(c, left, 0, W / 2);
+            drawSettingCell(c, rightRow, W / 2, W / 2);
+            c.drawFastVLine(W / 2, 12, SET_ROW_H - 24, th->dim);
         } else {
-            icons::drawSwitch(c, W - 20 - SET_SWITCH_W, (SET_ROW_H - SET_SWITCH_H) / 2, SET_SWITCH_W, SET_SWITCH_H,
-                              switchState(r) == 1, th->accent, th->btn, th->bg);
+            drawSettingCell(c, left, 0, W);
         }
     }
     fb::push(c, 0, BAR_H + SET_TAB_H + slot * SET_ROW_H);
 }
-
 void enterWifiTab() {
     wifiScroll = 0;
     wifiEditing = false;
@@ -1637,7 +1657,8 @@ void drawSettings() {
         return;
     }
     drawSettingsTabs();
-    for (int i = 0; i < SET_ROWS; i++) drawSettingRow(i, SET_TABS[settingsTab].rows[i]);
+    for (int i = 0; i < SET_ROWS; i++)
+        drawSettingRow(i, SET_TABS[settingsTab].rows[i][0], SET_TABS[settingsTab].rows[i][1]);
 
     if (settingsTab != TAB_SYSTEM) return;
     // System information, one line per row below the tab bar (rowCache slots 11..13).
@@ -1657,6 +1678,7 @@ void drawSettings() {
 }
 
 void applySettings(bool full);
+void cycleLang();
 void openGps();
 void openOarSeats();
 
@@ -1682,11 +1704,15 @@ void onSettingsTap(int x, int y) {
     }
     int slot = (y - BAR_H - SET_TAB_H) / SET_ROW_H;
     if (y < BAR_H + SET_TAB_H || slot >= SET_ROWS) return;
-    int row = SET_TABS[settingsTab].rows[slot];
+    const int (&pair)[2] = SET_TABS[settingsTab].rows[slot];
+    int cell = pair[1] >= 0 && x >= W / 2 ? 1 : 0;  // two settings share the row, one in each half
+    int row = pair[cell];
     if (row < 0) return;
-    bool minus = x >= SET_MINUS_X - 8 && x < SET_MINUS_X + SET_ICON + 8;
-    bool plus = x >= SET_PLUS_X - 8;
-    bool toggle = x >= W / 2;  // the whole right half of a switch row
+    int cx0 = pair[1] >= 0 ? cell * (W / 2) : 0, cw = pair[1] >= 0 ? W / 2 : W;
+    int plusX = cx0 + cw - 20 - SET_ICON, minusX = plusX - 16 - SET_ICON;
+    bool minus = x >= minusX - 8 && x < minusX + SET_ICON + 8;
+    bool plus = x >= plusX - 8;
+    bool toggle = x >= cx0 + cw / 2;  // the whole right half of the cell of a switch
     Settings& s = settings::get();
     bool full = false;
     switch (row) {
@@ -1725,6 +1751,9 @@ void onSettingsTap(int x, int y) {
                 if (remote::hasSaved()) remote::forget();
                 else remote::startPairing();
             }
+            return;
+        case S_LANG:
+            if (toggle) cycleLang();  // saves and redraws itself
             return;
         case S_GPS:
             openGps();
