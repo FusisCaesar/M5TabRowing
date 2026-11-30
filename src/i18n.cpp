@@ -102,6 +102,8 @@ const char* const TABLE[][static_cast<int>(Lang::Count)] = {
     {"Seat %d is %d ms early at the catch", "Plek %d is %d ms vroeg bij de inpik"},
     {"Seat %d is %d ms late at the finish", "Plek %d is %d ms laat bij de uitpik"},
     {"Seat %d is %d ms early at the finish", "Plek %d is %d ms vroeg bij de uitpik"},
+    {"OARS", "RIEMEN"},
+    {"No oar sensors paired", "Geen roeisensoren gekoppeld"},
     {"English", "Nederlands"},
 };
 

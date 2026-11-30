@@ -332,9 +332,15 @@ void fillMetric(TileMetric m, const metrics::View& v, char* label, char* unit, c
     }
 }
 
+void drawGraphSlot(int slot, int x, int y, bool big, TileMetric m, const metrics::View& v);
+
 void drawSlot(int slot, int x, int y, bool big, const metrics::View& v) {
     TileMetric m = (TileMetric)settings::get().tiles[slot];
     if ((uint8_t)m >= (uint8_t)TileMetric::Count) m = TileMetric::Split;
+    if (m == TileMetric::StrokeGraph || m == TileMetric::Oars) {
+        drawGraphSlot(slot, x, y, big, m, v);
+        return;
+    }
     char label[16], unit[40], value[24];
     uint16_t color;
     int unitColor;
@@ -3579,6 +3585,374 @@ void drawOffsetBar(M5Canvas& c, int x, int y, bool have, float ms) {
         if (len > 0) c.fillRect(clamped >= 0 ? cx : cx - len, y, len, CREW_BAR_H, offsetColor(ms));
     }
     c.drawFastVLine(cx, y - 3, CREW_BAR_H + 6, th->label);
+}
+
+// ---- Main-screen tiles that draw a picture: stroke analysis and oars --------
+//
+// Both fill the whole tile (640 x 232 big, 320 x 100 small) with as little text as possible.
+
+// The stroke graph of the Stroke screen. Big: acceleration over the stroke with the phase bands, the boat's speed
+// below it and a time scale. Small: the acceleration only. The header has the drive and recovery time.
+void drawStrokeTile(M5Canvas& c, bool big, float rate) {
+    const anatomy::Summary& s = anatomy::summary(rate);
+    const int w = c.width(), h = c.height();
+    c.fillSprite(th->bg);
+    c.drawRoundRect(4, 4, w - 8, h - 8, 14, th->dim);
+    c.setTextSize(1);
+    c.setFont(big ? &fonts::FreeSansBold12pt7b : &fonts::FreeSansBold9pt7b);
+    c.setTextColor(th->label);
+    c.setTextDatum(top_left);
+    c.drawString(i18n::tr(i18n::StrokeTitle), 18, big ? 12 : 10);
+    if (!s.have) {
+        c.setFont(big ? &fonts::FreeSans12pt7b : &fonts::FreeSans9pt7b);
+        c.setTextDatum(middle_center);
+        c.drawString(i18n::tr(big ? i18n::StrokeWaitPhases : i18n::StrokeWaiting), w / 2, h / 2 + (big ? 14 : 8));
+        return;
+    }
+
+    // Header: legend and times.
+    char t[32];
+    snprintf(t, sizeof(t), "%.1f / %.1f s", s.driveS, s.recS);
+    c.setTextDatum(top_right);
+    c.setTextColor(th->fg);
+    c.drawString(t, w - 18, big ? 12 : 10);
+    if (big) {
+        int lx = w - 18 - c.textWidth(t) - 24;
+        c.setFont(&fonts::FreeSans9pt7b);
+        c.setTextDatum(top_right);
+        const char* legend[2] = {i18n::tr(i18n::LegNow), i18n::tr(i18n::LegRef)};
+        const uint16_t legendColor[2] = {th->accent, th->label};
+        for (int i = 0; i < 2; i++) {
+            if (i == 1 && !s.haveRef) continue;
+            c.setTextColor(legendColor[i]);
+            c.drawString(legend[i], lx, 16);
+            lx -= c.textWidth(legend[i]) + 14;
+        }
+    }
+
+    const int L = big ? 18 : 14, R = w - (big ? 18 : 14);
+    const int aT = big ? 42 : 34, aB = big ? 146 : h - 14;
+    const int sT = 154, sB = 198;
+    const int bandB = big ? sB : aB;
+    const float tLeft = -anatomy::PREROLL_S;
+    const float tRight = fmaxf(0.8f, s.driveS + s.recS);
+    auto X = [&](float tm) { return L + (int)lroundf((tm - tLeft) / (tRight - tLeft) * (R - L)); };
+
+    float aLo = 0, aHi = 0;
+    auto acc = [&](float g) { aLo = fminf(aLo, g); aHi = fmaxf(aHi, g); };
+    for (int i = 0; i < anatomy::PREROLL_N; i++) acc(s.preroll[i]);
+    for (int i = 0; i < anatomy::BINS; i++) acc(s.accel[i]);
+    if (s.haveRef) {
+        for (int i = 0; i < anatomy::PREROLL_N; i++) acc(s.refPreroll[i]);
+        for (int i = 0; i < anatomy::BINS; i++) acc(s.refAccel[i]);
+    }
+    float aPad = 0.10f * (aHi - aLo) + 0.04f;
+    aLo -= aPad;
+    aHi += aPad;
+    auto Ya = [&](float g) { return (int)lroundf(aB - (g - aLo) / (aHi - aLo) * (aB - aT)); };
+
+    float vLo = 1e9f, vHi = -1e9f;
+    if (big) {
+        for (int i = 0; i < anatomy::PREROLL_N + anatomy::BINS; i++) {
+            vLo = fminf(vLo, s.speed[i]);
+            vHi = fmaxf(vHi, s.speed[i]);
+        }
+        for (int i = 0; i < s.gpsN; i++) {
+            vLo = fminf(vLo, s.gpsV[i]);
+            vHi = fmaxf(vHi, s.gpsV[i]);
+        }
+        if (vHi < vLo) vLo = -0.4f, vHi = 0.4f;
+        float vPad = 0.12f * (vHi - vLo) + 0.05f;
+        vLo -= vPad;
+        vHi += vPad;
+    }
+    auto Yv = [&](float v) { return (int)lroundf(sB - (v - vLo) / (vHi - vLo) * (sB - sT)); };
+
+    // Phase bands, as on the Stroke screen; named when they are wide enough.
+    if (s.now.valid) {
+        const float edge[7] = {fminf(s.bounds.catch0, 0.0f), 0.0f, s.bounds.catch1, s.bounds.finish,
+                                s.bounds.finishEnd, s.bounds.approach, s.bounds.interval};
+        const int phase[6] = {4, 0, 1, 2, 3, 4};
+        const char* name[5] = {i18n::tr(i18n::PhaseCatch), i18n::tr(i18n::PhaseDrive), i18n::tr(i18n::PhaseFinish),
+                                i18n::tr(i18n::PhaseRun), i18n::tr(i18n::PhaseApproach)};
+        c.setFont(&fonts::FreeSans9pt7b);
+        c.setTextDatum(top_center);
+        c.setTextColor(th->fg);
+        for (int p = 0; p < 6; p++) {
+            float u0 = fmaxf(tLeft, edge[p]), u1 = fminf(tRight, edge[p + 1]);
+            if (u1 - u0 < 0.02f) continue;
+            int x0 = X(u0), x1 = X(u1);
+            c.fillRect(x0, aT, x1 - x0, bandB - aT, strokeBand(phase[p]));
+            if (big && p > 0 && x1 - x0 > c.textWidth(name[phase[p]]) + 6) c.drawString(name[phase[p]], (x0 + x1) / 2, aT + 2);
+        }
+    }
+
+    c.drawFastHLine(L, Ya(0), R - L, th->label);
+    if (big) {
+        c.drawFastHLine(L, Yv(vLo), R - L, th->dim);
+        c.drawFastHLine(L, Yv(vHi), R - L, th->dim);
+    }
+    c.drawFastVLine(X(0), aT, bandB - aT, th->ok);
+    c.drawFastVLine(X(s.driveS), aT, bandB - aT, TFT_CYAN);
+
+    auto trace = [&](const float* preroll, const float* accel, const float* speed, uint16_t color) {
+        int px = -1, py = -1;
+        for (int i = 0; i < anatomy::PREROLL_N + anatomy::BINS; i++) {
+            float tm = i < anatomy::PREROLL_N ? anatomy::prerollTime(i)
+                                               : anatomy::binTime(i - anatomy::PREROLL_N, s.driveS, s.recS);
+            float val = speed ? speed[i] : (i < anatomy::PREROLL_N ? preroll[i] : accel[i - anatomy::PREROLL_N]);
+            int x = X(tm), y = speed ? Yv(val) : Ya(val);
+            if (px >= 0) {
+                c.drawLine(px, py, x, y, color);
+                if (color == th->accent) c.drawLine(px, py + 1, x, y + 1, color);
+            }
+            px = x;
+            py = y;
+        }
+    };
+    c.setClipRect(L, aT, R - L + 1, aB - aT + 1);
+    if (s.haveRef) trace(s.refPreroll, s.refAccel, nullptr, th->label);
+    trace(s.preroll, s.accel, nullptr, th->accent);
+    c.clearClipRect();
+    if (big) {
+        c.setClipRect(L, sT, R - L + 1, sB - sT + 1);
+        trace(nullptr, nullptr, s.speed, th->accent);
+        for (int i = 0; i < s.gpsN; i++) {
+            int x = X(s.gpsT[i]);
+            if (x >= L && x <= R) c.fillCircle(x, Yv(s.gpsV[i]), 3, th->fg);
+        }
+        c.clearClipRect();
+
+        c.setFont(&fonts::FreeSans9pt7b);
+        c.setTextDatum(top_center);
+        c.setTextColor(th->label);
+        for (float tick = 0; tick <= tRight + 0.01f; tick += 0.5f) {
+            int x = X(tick);
+            c.drawFastVLine(x, sB, 4, th->dim);
+            snprintf(t, sizeof(t), "%.1f", tick);
+            c.drawString(t, x, sB + 5);
+        }
+    }
+}
+
+// The seat colour dot with its number. `ring` marks the reference seat; a small red or orange dot marks a low stick
+// battery.
+void drawSeatDot(M5Canvas& c, int x, int y, int r, int seat, bool online, bool ring, int battery) {
+    c.fillCircle(x, y, r, online ? SEAT_COLOR[seat] : th->dim);
+    if (ring) c.drawCircle(x, y, r + 3, th->fg);
+    c.setFont(r >= 12 ? &fonts::FreeSansBold12pt7b : &fonts::FreeSansBold9pt7b);
+    c.setTextDatum(middle_center);
+    c.setTextColor(TFT_BLACK);
+    char n[4];
+    snprintf(n, sizeof(n), "%d", seat + 1);
+    c.drawString(n, x, y);
+    if (online && battery >= 0 && battery <= 25)
+        c.fillCircle(x + r - 1, y - r + 1, 4, battery <= 10 ? th->warn : th->caution);
+}
+
+// Oars: on the left the oars as seen from above (live angle), on the right a row per seat with how late its
+// catch and finish are compared with the stroke seat, plus the arc. Small: two lines of dots, one for the catch and one
+// for the finish, each dot a seat at its offset.
+void drawOarsTile(M5Canvas& c, bool big) {
+    oars::View v = oars::view();
+    const int w = c.width(), h = c.height();
+    c.fillSprite(th->bg);
+    c.drawRoundRect(4, 4, w - 8, h - 8, 14, th->dim);
+    c.setTextSize(1);
+    const int headY = big ? 12 : 10;
+    c.setFont(big ? &fonts::FreeSansBold12pt7b : &fonts::FreeSansBold9pt7b);
+    c.setTextColor(th->label);
+    c.setTextDatum(top_left);
+    c.drawString(i18n::tr(i18n::OarsTile), 18, headY);
+    if (v.paired == 0) {
+        c.setFont(big ? &fonts::FreeSans12pt7b : &fonts::FreeSans9pt7b);
+        c.setTextDatum(middle_center);
+        c.drawString(i18n::tr(i18n::OarsNone), w / 2, h / 2 + (big ? 14 : 8));
+        return;
+    }
+
+    char t[48];
+    snprintf(t, sizeof(t), "%d/%d", v.online, v.paired);
+    c.setTextDatum(top_right);
+    c.setTextColor(v.online == v.paired ? th->ok : th->warn);
+    c.drawString(t, w - 18, headY);
+    int rightEdge = w - 18 - c.textWidth(t) - 22;
+    if (big && v.hasSpread) {
+        // "catch 12   finish 20 ms", each number in the colour of its spread.
+        char b[16];
+        snprintf(b, sizeof(b), "%.0f ms", v.finishSpreadMs);
+        c.setTextColor(spreadColor(v.finishSpreadMs));
+        c.drawString(b, rightEdge, headY);
+        rightEdge -= c.textWidth(b) + 8;
+        snprintf(b, sizeof(b), "%s ", i18n::tr(i18n::LegFinish));
+        c.setTextColor(th->label);
+        c.drawString(b, rightEdge, headY);
+        rightEdge -= c.textWidth(b) + 26;
+        snprintf(b, sizeof(b), "%.0f", v.catchSpreadMs);
+        c.setTextColor(spreadColor(v.catchSpreadMs));
+        c.drawString(b, rightEdge, headY);
+        rightEdge -= c.textWidth(b) + 8;
+        snprintf(b, sizeof(b), "%s ", i18n::tr(i18n::LegCatch));
+        c.setTextColor(th->label);
+        c.drawString(b, rightEdge, headY);
+    }
+
+    if (!big) {
+        // Dots on a line: centre = the stroke seat, left = early, right = late.
+        const int lineL = 78, lineR = w - 22, cx = (lineL + lineR) / 2;
+        const char* tag[2] = {i18n::tr(i18n::LegCatch), i18n::tr(i18n::LegFinish)};
+        c.setFont(&fonts::FreeSans9pt7b);
+        for (int row = 0; row < 2; row++) {
+            int y = row == 0 ? 52 : 78;
+            c.setTextDatum(middle_left);
+            c.setTextColor(th->label);
+            c.drawString(tag[row], 18, y);
+            c.drawFastHLine(lineL, y, lineR - lineL, th->dim);
+            for (int ms : {-(int)CREW_BAR_MS, 0, (int)CREW_BAR_MS}) {
+                int x = cx + ms * (lineR - lineL) / 2 / (int)CREW_BAR_MS;
+                c.drawFastVLine(x, y - (ms ? 5 : 8), ms ? 10 : 16, ms ? th->dim : th->label);
+            }
+            for (int i = 0; i < oars::MAX_SEATS; i++) {
+                const oars::SeatView& s = v.seat[i];
+                if (!s.paired || !s.online) continue;
+                bool ref = i == v.ref;
+                if (!ref && !s.avgHasOffset) continue;
+                float ms = ref ? 0.0f : (row == 0 ? s.avgCatchOffsetMs : s.avgFinishOffsetMs);
+                ms = fmaxf(-CREW_BAR_MS, fminf(CREW_BAR_MS, ms));
+                int x = cx + (int)lroundf(ms * (lineR - lineL) / 2 / CREW_BAR_MS);
+                c.fillCircle(x, y, 7, SEAT_COLOR[i]);
+                if (ref) c.drawCircle(x, y, 9, th->fg);
+            }
+        }
+        return;
+    }
+
+    // Column titles.
+    const int dotX = 150, catchX = 178, finishX = 392, barW = 112, arcX = w - 18;
+    const int titleY = 42;
+    c.setFont(&fonts::FreeSans9pt7b);
+    c.setTextColor(th->label);
+    c.setTextDatum(top_center);
+    c.drawString(i18n::tr(i18n::PhaseCatch), catchX + barW / 2, titleY);
+    c.drawString(i18n::tr(i18n::PhaseFinish), finishX + barW / 2, titleY);
+    c.setTextDatum(top_right);
+    c.drawString(i18n::tr(i18n::CrewColArc), arcX, titleY);
+
+    const int rowsTop = 64, rowsBottom = h - 10;
+    const int avail = rowsBottom - rowsTop;
+
+    // Oar fan.
+    {
+        const int px = 18, py = rowsTop + avail / 2, maxLen = avail / 2 - 2;
+        const float rad = 3.14159265f / 180.0f;
+        c.drawFastVLine(px, py - maxLen, 2 * maxLen, th->dim);
+        int lastX = px + (int)(maxLen * cosf(-70 * rad)), lastY = py + (int)(maxLen * sinf(-70 * rad));
+        for (int a = -65; a <= 70; a += 5) {
+            int ex = px + (int)(maxLen * cosf(a * rad)), ey = py + (int)(maxLen * sinf(a * rad));
+            c.drawLine(lastX, lastY, ex, ey, th->dim);
+            lastX = ex;
+            lastY = ey;
+        }
+        for (int i = 0; i < oars::MAX_SEATS; i++) {
+            const oars::SeatView& s = v.seat[i];
+            if (!s.paired || !s.online) continue;
+            float r = fmaxf(-70.0f, fminf(70.0f, s.angleDeg)) * rad;
+            int len = maxLen * (50 + i * 6) / 100;
+            int ex = px + (int)(len * cosf(r)), ey = py + (int)(len * sinf(r));
+            c.drawWideLine(px, py, ex, ey, i == v.ref ? 4 : 2, SEAT_COLOR[i]);
+            c.fillCircle(ex, ey, 8, SEAT_COLOR[i]);
+            char n[4];
+            snprintf(n, sizeof(n), "%d", i + 1);
+            c.setFont(&fonts::FreeSansBold9pt7b);
+            c.setTextDatum(middle_center);
+            c.setTextColor(TFT_BLACK);
+            c.drawString(n, ex, ey);
+        }
+        c.fillCircle(px, py, 5, th->fg);
+    }
+
+    // One row per paired seat, the stroke seat (highest number) on top.
+    int rowH = min(40, avail / max(1, v.paired));
+    int barH = min(14, rowH - 8);
+    int row = 0;
+    for (int i = oars::MAX_SEATS - 1; i >= 0; i--) {
+        const oars::SeatView& s = v.seat[i];
+        if (!s.paired) continue;
+        int ry = rowsTop + row * rowH;
+        row++;
+        int mid = ry + rowH / 2;
+        bool on = s.online, ref = i == v.ref;
+        drawSeatDot(c, dotX, mid, min(14, rowH / 2 - 3), i, on, ref, s.battery);
+        if (!on) {
+            c.setFont(&fonts::FreeSans9pt7b);
+            c.setTextColor(th->dim);
+            c.setTextDatum(middle_left);
+            c.drawString(i18n::tr(i18n::CrewOffline), catchX, mid);
+            continue;
+        }
+        bool have = s.avgN > 0 && (s.avgHasOffset || ref);
+        float offs[2] = {ref ? 0.0f : s.avgCatchOffsetMs, ref ? 0.0f : s.avgFinishOffsetMs};
+        const int barX[2] = {catchX, finishX};
+        for (int k = 0; k < 2; k++) {
+            int cx = barX[k] + barW / 2;
+            c.fillRect(barX[k], mid - barH / 2, barW, barH, th->btn);
+            if (have) {
+                float cl = fmaxf(-CREW_BAR_MS, fminf(CREW_BAR_MS, offs[k]));
+                int len = (int)(fabsf(cl) / CREW_BAR_MS * (barW / 2 - 2));
+                if (len > 0) c.fillRect(cl >= 0 ? cx : cx - len, mid - barH / 2, len, barH, offsetColor(offs[k]));
+            }
+            c.drawFastVLine(cx, mid - barH / 2 - 2, barH + 4, th->label);
+            if (have && !ref) {
+                snprintf(t, sizeof(t), "%+.0f ms", offs[k]);
+                c.setFont(&fonts::FreeSans9pt7b);
+                c.setTextColor(offsetColor(offs[k]));
+                c.setTextDatum(middle_left);
+                c.drawString(t, barX[k] + barW + 6, mid);
+            }
+        }
+        c.setFont(&fonts::FreeSansBold12pt7b);
+        c.setTextColor(th->fg);
+        c.setTextDatum(middle_right);
+        if (s.avgN > 0) {
+            snprintf(t, sizeof(t), "%.0f", s.avgArcDeg);
+            c.drawString(t, arcX, mid);
+        } else {
+            c.drawString("--", arcX, mid);
+        }
+    }
+}
+
+// Redraws a picture tile when what it shows changed.
+void drawGraphSlot(int slot, int x, int y, bool big, TileMetric m, const metrics::View& v) {
+    char key[64];
+    if (m == TileMetric::StrokeGraph) {
+        snprintf(key, sizeof(key), "G%d|%u|%d", big, (unsigned)anatomy::version(), (int)lroundf(v.rate));
+    } else {
+        oars::View o = oars::view();
+        uint32_t h = 2166136261u;
+        auto mix = [&](int32_t k) { h = (h ^ (uint32_t)k) * 16777619u; };
+        mix(o.ref);
+        mix(o.hasSpread);
+        mix((int32_t)lroundf(o.catchSpreadMs));
+        mix((int32_t)lroundf(o.finishSpreadMs));
+        for (int i = 0; i < oars::MAX_SEATS; i++) {
+            const oars::SeatView& s = o.seat[i];
+            mix(s.paired * 4 + s.online * 2 + s.avgHasOffset);
+            if (!s.paired) continue;
+            if (big) mix((int32_t)lroundf(s.angleDeg));  // the live oar angle
+            mix(s.avgN);
+            mix((int32_t)lroundf(s.avgCatchOffsetMs));
+            mix((int32_t)lroundf(s.avgFinishOffsetMs));
+            mix((int32_t)lroundf(s.avgArcDeg));
+            mix(s.battery / 5);
+        }
+        snprintf(key, sizeof(key), "O%d|%u|%d", big, (unsigned)h, (int)th->bg);
+    }
+    if (!changed(tileCache[slot], key)) return;
+    M5Canvas& c = big ? bigC : smallC;
+    if (m == TileMetric::StrokeGraph) drawStrokeTile(c, big, v.rate);
+    else drawOarsTile(c, big);
+    fb::push(c, x, y);
 }
 
 void drawCrew() {

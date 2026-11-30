@@ -105,6 +105,8 @@ enum Id : uint16_t {
     CrewHintCatchEarly,
     CrewHintFinishLate,
     CrewHintFinishEarly,
+    OarsTile,
+    OarsNone,
     LangName,
     Count
 };
