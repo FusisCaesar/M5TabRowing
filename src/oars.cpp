@@ -55,6 +55,7 @@ struct Seat {
 
     bool heard = false;
     uint32_t lastRecvMs = 0;
+    uint32_t maxGapMs = 0;  // longest silence since the last status line (diagnostics)
     int rssi = 0;
     int battery = -1;
     bool zeroed = false;
@@ -185,6 +186,10 @@ void ingest(int k, const oarproto::Packet& p, int rssi, int64_t recvUs) {
     }
     noteOffsetSample(s, recvUs);
 
+    if (s.heard && s.lastRecvMs) {
+        uint32_t gap = nowMs - s.lastRecvMs;
+        if (gap > s.maxGapMs) s.maxGapMs = gap;
+    }
     s.heard = true;
     s.lastRecvMs = nowMs;
     s.rssi = rssi;
@@ -575,8 +580,14 @@ size_t describe(char* out, size_t n) {
     for (int k = 0; k < MAX_SEATS && w + 1 < n; k++) {
         const SeatView& s = v.seat[k];
         if (!s.paired) continue;
-        w += snprintf(out + w, n - w, "%s%d:%s %s %d dBm %.1f/s", w ? ", " : "", k + 1, s.idText,
-                      s.online ? "on" : "off", s.rssi, s.packetsPerS);
+        uint32_t gap;
+        {
+            Lock lock;
+            gap = seats[k].maxGapMs;
+            seats[k].maxGapMs = 0;
+        }
+        w += snprintf(out + w, n - w, "%s%d:%s %s %d dBm %.1f/s gap %lu ms", w ? ", " : "", k + 1, s.idText,
+                      s.online ? "on" : "off", s.rssi, s.packetsPerS, (unsigned long)gap);
     }
     return w;
 }
