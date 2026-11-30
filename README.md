@@ -539,10 +539,11 @@ Five tabs. Values are kept in flash.
 
 **DISPLAY**
 
-- Theme: day (light, paper map) or night (dark UI and dark map).
-- Brightness.
-- Rotate screen 180, for a case mounted the other way up (camera image follows).
-- Camera mirror image (on by default).
+- Theme: day (light, paper map) or night (dark UI and dark map). Brightness shares its row.
+- Rotate screen 180, for a case mounted the other way up (camera image follows). Camera mirror image (on by default)
+  shares its row.
+- Language: **CHANGE** switches between English and Dutch, the same as **EN** / **NL** on the Efficiency and Stroke
+  screens.
 - Shelly BLU button: **PAIR** / **FORGET**, see above.
 
 **SENSORS**
