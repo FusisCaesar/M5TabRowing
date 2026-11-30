@@ -16,6 +16,10 @@
 #include "oar_protocol.h"
 #include "oar_tracker.h"
 
+#ifndef FW_BUILD
+#define FW_BUILD "unknown build"  // set by version.py: git commit and build date
+#endif
+
 namespace {
 
 constexpr uint32_t IMU_PERIOD_US = 10000;  // 100 Hz
@@ -158,6 +162,10 @@ void draw(bool buttonDown) {
         canvas.drawString("OAR", W / 2, 18);
         canvas.setFont(&fonts::Font8);
         canvas.drawString(idText, W / 2, H / 2 + 12);
+        canvas.setFont(&fonts::Font2);
+        canvas.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
+        canvas.setTextDatum(bottom_center);
+        canvas.drawString(FW_BUILD, W / 2, H - 1);
         canvas.pushSprite(0, 0);
         return;
     }
@@ -224,6 +232,93 @@ void draw(bool buttonDown) {
     canvas.pushSprite(0, 0);
 }
 
+// ---- charge mode ------------------------------------------------------------------------------------------------
+//
+// The charger of the StickS3 has a fixed current and no way to set it, and everything the stick does while it
+// charges (the radio sends 20 packets a second, the IMU runs at 100 Hz) is taken out of that current. So a stick that
+// sits still on USB stops advertising and sleeps its screen, and only watches for being picked up, a button, or USB
+// going away. It then also does not show on the Crew screen, which is fine at the dock.
+constexpr uint32_t CHARGE_STILL_MS = 60000;  // sitting still on USB for this long
+constexpr uint32_t CHARGE_POLL_MS = 100;
+constexpr float CHARGE_WAKE_G = 0.10f;  // a change in the acceleration vector, so lifting or knocking it wakes it
+bool chargeMode = false;
+bool chargeAuto = true;
+bool chargeForced = false;  // the 'c' command: charge mode without waiting for stillness (for testing)
+uint32_t stillSinceMs = 0;
+float chargeRef[3] = {0, 0, 0};
+
+bool readAccel(float a[3]) {
+    if (!M5.Imu.update()) return false;
+    M5.Imu.getAccel(&a[0], &a[1], &a[2]);
+    return true;
+}
+
+void enterChargeMode(uint32_t now) {
+    chargeMode = true;
+    setScreen(false);
+    if (adv && adv->isAdvertising()) adv->stop();
+    for (int i = 0; i < 5 && !readAccel(chargeRef); i++) delay(10);
+    Serial.printf("[oar] charge mode on (%d mV)\n", oarbat::millivolts());
+    (void)now;
+}
+
+void leaveChargeMode(uint32_t now, const char* why) {
+    chargeMode = false;
+    chargeForced = false;
+    stillSinceMs = 0;
+    wakeScreen(now);
+    Serial.printf("[oar] charge mode off: %s\n", why);
+}
+
+// One pass of the loop while in charge mode.
+void chargeStep(uint32_t now) {
+    static uint32_t lastCheck = 0, lastVbus = 0;
+    if (M5.BtnA.isPressed() || M5.BtnB.isPressed()) return leaveChargeMode(now, "button");
+    if (now - lastVbus >= 1000) {
+        lastVbus = now;
+        if (M5.Power.getVBUSVoltage() < 4000) return leaveChargeMode(now, "USB unplugged");
+    }
+    if (now - lastCheck >= CHARGE_POLL_MS) {
+        lastCheck = now;
+        float a[3];
+        if (readAccel(a)) {
+            float d = fabsf(a[0] - chargeRef[0]) + fabsf(a[1] - chargeRef[1]) + fabsf(a[2] - chargeRef[2]);
+            if (d > CHARGE_WAKE_G) return leaveChargeMode(now, "moved");
+            for (int i = 0; i < 3; i++) chargeRef[i] += 0.05f * (a[i] - chargeRef[i]);  // follow slow drift
+        }
+    }
+}
+
+void serialCommands(uint32_t now) {
+    // USB serial commands for testing: h = print the battery log, x = clear it, s = screen on/off,
+    // c = charge mode on/off (on USB; it ends when the stick is moved).
+    while (Serial.available()) {
+        int c = Serial.read();
+        if (c == 'h') oarbat::dump(Serial);
+        else if (c == 'x') { oarbat::clear(); Serial.println("[bat-hist] cleared"); }
+        else if (c == 's') { if (screenOn) setScreen(false); else wakeScreen(now); }
+        else if (c == 'n') {  // toggle automatic charge mode, for comparing charging speed (until the next start)
+            chargeAuto = !chargeAuto;
+            Serial.printf("[oar] automatic charge mode %s\n", chargeAuto ? "on" : "off");
+        }
+        else if (c == 'c') {
+            if (chargeMode) leaveChargeMode(now, "command");
+            else { chargeForced = true; enterChargeMode(now); }
+        }
+        else if (c == 'r') {  // the power chip's registers, to see how it is set up
+            uint8_t reg[0x2C] = {0};
+            M5.In_I2C.readRegister(0x6E, 0x00, reg, sizeof(reg), 100000);
+            for (int i = 0; i < (int)sizeof(reg); i += 8) {
+                Serial.printf("[pm1] %02X:", i);
+                for (int k = i; k < i + 8 && k < (int)sizeof(reg); k++) Serial.printf(" %02X", reg[k]);
+                Serial.println();
+            }
+            Serial.printf("[pm1] charging %d state %d usb %d vbus %d\n", (int)M5.Power.isCharging(),
+                          (int)M5.Power.getChargeState(), (int)oarbat::usb(), (int)M5.Power.getVBUSVoltage());
+        }
+    }
+}
+
 }  // namespace
 
 void setup() {
@@ -252,15 +347,22 @@ void setup() {
     stickId = makeId();
     char idText[5];
     oarproto::idText(stickId, idText);
-    Serial.printf("\n[oar] stick %s, imu %d, %d MHz, battery %d mV %d%%\n", idText, (int)M5.Imu.getType(),
-                  (int)getCpuFrequencyMhz(), oarbat::millivolts(), oarbat::percent());
+    Serial.printf("\n[oar] stick %s, build %s, imu %d, %d MHz, battery %d mV %d%%\n", idText, FW_BUILD,
+                  (int)M5.Imu.getType(), (int)getCpuFrequencyMhz(), oarbat::millivolts(), oarbat::percent());
     bleBegin();
 }
 
 void loop() {
     M5.update();
-    readImu();
     uint32_t now = millis();
+    if (chargeMode) {
+        chargeStep(now);
+        oarbat::update(now, false, true);
+        serialCommands(now);
+        delay(20);
+        return;
+    }
+    readImu();
 
     bool down = M5.BtnA.isPressed();
     bool screenWasOn = screenOn;
@@ -282,6 +384,15 @@ void loop() {
     oarbat::update(now, screenOn);
     int pct = oarbat::percent();
     batteryPct = pct >= 0 && pct <= 100 ? (uint8_t)pct : 255;
+    if (chargeAuto && oarbat::usb() && tracker.still() && !down) {
+        if (!stillSinceMs) stillSinceMs = now ? now : 1;
+        if (now - stillSinceMs >= CHARGE_STILL_MS) {
+            enterChargeMode(now);
+            return;
+        }
+    } else {
+        stillSinceMs = 0;
+    }
     if (now - lastAdv >= ADV_PERIOD_MS) {
         lastAdv = now;
         buildAndAdvertise(down);
@@ -297,23 +408,6 @@ void loop() {
                       tracker.still(), tracker.zeroed(), batteryPct, oarbat::millivolts(),
                       oarbat::usb() ? " usb" : "", screenOn);
     }
-    // USB serial commands for testing: h = print the battery log, x = clear it, s = screen on/off.
-    while (Serial.available()) {
-        int c = Serial.read();
-        if (c == 'h') oarbat::dump(Serial);
-        else if (c == 'x') { oarbat::clear(); Serial.println("[bat-hist] cleared"); }
-        else if (c == 's') { if (screenOn) setScreen(false); else wakeScreen(now); }
-        else if (c == 'r') {  // the power chip's registers, to see how it is set up
-            uint8_t reg[0x2C] = {0};
-            M5.In_I2C.readRegister(0x6E, 0x00, reg, sizeof(reg), 100000);
-            for (int i = 0; i < (int)sizeof(reg); i += 8) {
-                Serial.printf("[pm1] %02X:", i);
-                for (int k = i; k < i + 8 && k < (int)sizeof(reg); k++) Serial.printf(" %02X", reg[k]);
-                Serial.println();
-            }
-            Serial.printf("[pm1] charging %d state %d usb %d vbus %d\n", (int)M5.Power.isCharging(),
-                          (int)M5.Power.getChargeState(), (int)oarbat::usb(), (int)M5.Power.getVBUSVoltage());
-        }
-    }
+    serialCommands(now);
     delay(1);
 }
