@@ -501,9 +501,21 @@ M5Unified turns on by default (Grove, Hat and IR power, none of which is used): 
 and fought the USB supply, so the stick barely charged and its voltage reading jumped by 100 mV. A cell that
 is nearly empty reads 1-5% below 3.5 V.
 
+**Charge mode.** The stick's charger has a fixed current that the firmware cannot change, and what the stick does
+meanwhile (20 radio packets a second, the IMU at 100 Hz) comes out of it. So a stick that sits still on USB for a
+minute stops advertising and sleeps its screen; moving it, a button press or unplugging USB wakes it. It then
+does not show on the Crew screen while it charges. Measured on one stick, between 3.8 and 4.0 V, the voltage rose
+about 10% faster in charge mode at best, which is within the noise of the test: the charger itself sets the
+charge time, a stick takes roughly an hour and a half from 3.7 to 4.0 V.
+
+**Build.** The page you get with the big side button (the big ID) has the git commit and build time of the
+firmware at the bottom, for example `6dc772d 30 Nov 18:32`; a `+` after the commit means it was built with
+uncommitted changes. It is also in the stick's boot line on USB serial.
+
 For a discharge test the stick logs its battery voltage and level every minute in flash (the last 16 hours,
-screen and USB state included). Plug it in over USB and send `h` on the serial port (115200 baud) to print it,
-`x` to clear it, `s` to switch its screen.
+screen, USB and charge-mode state included, `c` for charge mode). Plug it in over USB and send `h` on the serial
+port (115200 baud) to print it, `x` to clear it, `s` to switch its screen, `c` to switch charge mode and `n` to
+turn the automatic charge mode off or on (for comparing charging speed, until the next start).
 
 **Flashing the stick.** Easiest from the [install page](https://fusiscaesar.github.io/Open-Row-Coach/) in Chrome or Edge: press **Oar sensor (StickS3)**, choose the port, repeat for every stick.
 

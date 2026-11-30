@@ -32,6 +32,7 @@ struct Sample {
 constexpr uint8_t FLAG_USB = 0x01;     // USB power was present
 constexpr uint8_t FLAG_SCREEN = 0x02;  // the screen was on
 constexpr uint8_t FLAG_BOOT = 0x04;    // first sample after a start
+constexpr uint8_t FLAG_CHARGE = 0x08;  // charge mode: radio and screen off, see main.cpp
 
 constexpr int SAMPLE_MS = 250;
 constexpr int WINDOW = 40;  // 10 s
@@ -157,7 +158,7 @@ inline int percent() { return detail::s().pct; }  // 0..100, 255 while unknown
 inline int millivolts() { return detail::s().mv; }
 inline bool usb() { return detail::s().usb; }
 
-inline void update(uint32_t nowMs, bool screenOn) {
+inline void update(uint32_t nowMs, bool screenOn, bool chargeMode = false) {
     detail::State& st = detail::s();
     if (nowMs - st.lastSample >= SAMPLE_MS) {
         st.lastSample = nowMs;
@@ -174,7 +175,8 @@ inline void update(uint32_t nowMs, bool screenOn) {
         smp.upMin = (uint16_t)std::min<uint32_t>(nowMs / 60000, 65535);
         smp.mv = (uint16_t)st.mv;
         smp.pct = (uint8_t)st.pct;
-        smp.flags = (st.usb ? FLAG_USB : 0) | (screenOn ? FLAG_SCREEN : 0) | (st.first ? FLAG_BOOT : 0);
+        smp.flags = (st.usb ? FLAG_USB : 0) | (screenOn ? FLAG_SCREEN : 0) | (st.first ? FLAG_BOOT : 0) |
+                    (chargeMode ? FLAG_CHARGE : 0);
         st.first = false;
         st.cur[st.count % PER_CHUNK] = smp;
         st.count++;
@@ -184,7 +186,7 @@ inline void update(uint32_t nowMs, bool screenOn) {
 }
 
 // One line per logged minute: index, minutes since start, volts, percent, flags (u = USB, s = screen on,
-// b = first sample after a start).
+// b = first sample after a start, c = charge mode).
 inline void dump(Print& out) {
     detail::State& st = detail::s();
     uint32_t total = st.count;
@@ -199,9 +201,9 @@ inline void dump(Print& out) {
             uint32_t idx = c * PER_CHUNK + k;
             if (idx < first || idx >= total) continue;
             const Sample& x = chunk[k];
-            out.printf("[bat-hist] %u,%u,%u,%u,%s%s%s\n", (unsigned)idx, x.upMin, x.mv, x.pct,
+            out.printf("[bat-hist] %u,%u,%u,%u,%s%s%s%s\n", (unsigned)idx, x.upMin, x.mv, x.pct,
                        x.flags & FLAG_USB ? "u" : "", x.flags & FLAG_SCREEN ? "s" : "",
-                       x.flags & FLAG_BOOT ? "b" : "");
+                       x.flags & FLAG_BOOT ? "b" : "", x.flags & FLAG_CHARGE ? "c" : "");
         }
     }
     out.println("[bat-hist] end");
