@@ -119,6 +119,28 @@ Windows notes:
   nest deeper than Windows' 260-character path limit. Delete that line if long
   paths are enabled or you build on Linux/macOS.
 
+### Releasing
+
+The install page is built and deployed by `.github/workflows/release.yml`, which
+runs on a `v*` tag or by hand (`gh workflow run release.yml --ref main`). It
+builds all three images, stamps the manifests, attaches the images to the
+GitHub release and deploys the site.
+
+Both the tag and the site need the same build, and the GitHub Pages environment
+only accepts deployments from refs it allows: `main` and `v*` tags. If that
+policy is ever narrowed to `main` alone, the tag run builds the release but its
+deploy job is refused before it starts, and the site silently stays on the old
+build. A tagged release and a manual run from `main` both have to be done when
+that happens. Check the version in
+[manifest-sticks3.json](https://fusiscaesar.github.io/Open-Row-Coach/manifest-sticks3.json):
+it reads `dev-<commit>` for a manual run, or the version number for a tag, so a
+`dev-` value on a release means the site is not showing that release.
+
+The workflow sets `PLATFORMIO_CORE_DIR` instead of editing `platformio.ini`.
+Editing that tracked file would leave the checkout dirty, and `stick/version.py`
+would then report the build as `<commit>+` (built from uncommitted changes) even
+on a clean build.
+
 ## Using it
 
 The right-most bottom button cycles seven screens, eight once an
