@@ -40,20 +40,27 @@ constexpr int PER_CHUNK = 60;
 constexpr int CHUNKS = 16;  // 16 h of minutes
 
 // Typical Li-ion discharge at a light load (about 0.3 C). Voltage on the left, percent on the right.
+// The top is where these cells actually get: a full StickS3 cell rests at about 4.15 V, not the 4.2 V of a
+// textbook cell. Measured over 16 h of the stick's own log, a charged one tops out at 4186 mV on USB and
+// 4180 mV off it, so 4.15 V is where a full cell is and anything above it is 100%.
 struct Point {
     int mv;
     int pct;
 };
 constexpr Point CURVE[] = {
-    {4200, 100}, {4150, 95}, {4110, 90}, {4080, 85}, {4020, 80}, {3980, 75}, {3950, 70}, {3910, 65},
-    {3870, 60},  {3850, 55}, {3840, 50}, {3820, 45}, {3800, 40}, {3790, 35}, {3770, 30}, {3750, 25},
-    {3730, 20},  {3710, 15}, {3690, 10}, {3610, 5},  {3500, 2},  {3300, 0},
+    {4150, 100}, {4110, 95}, {4080, 90}, {4020, 85}, {3980, 80}, {3950, 75}, {3910, 70}, {3870, 65},
+    {3850, 60},  {3840, 55}, {3820, 50}, {3800, 45}, {3790, 40}, {3770, 35}, {3750, 30}, {3730, 25},
+    {3710, 20},  {3690, 15}, {3610, 10}, {3500, 5},  {3300, 0},
 };
 constexpr int CURVE_N = sizeof(CURVE) / sizeof(CURVE[0]);
 
 // While USB charges the cell, its terminal sits above its resting voltage by the charge current times the
-// cell resistance. This is a typical value for the StickS3's 250 mAh cell, not a measurement.
+// cell resistance. This is a typical value for the StickS3's 250 mAh cell, not a measurement. The charger
+// tapers the current as the cell fills, so the lift disappears near full: it is scaled down over the top
+// CHARGING_TAPER_MV. Taking a full 60 mV off a full cell is what used to leave a charged stick stuck at 94%
+// and looking like it still had room.
 constexpr int CHARGING_OFFSET_MV = 60;
+constexpr int CHARGING_TAPER_MV = 100;
 
 inline int percentFromMv(int mv) {
     if (mv >= CURVE[0].mv) return 100;
@@ -116,8 +123,20 @@ inline void evaluate() {
     st.mv = median(tmp, st.n);
     bool usb = usbVotes * 2 > st.n;
     st.usb = usb;
-    int raw = percentFromMv(usb ? st.mv - CHARGING_OFFSET_MV : st.mv);
-    if (usb) raw = std::min(raw, 99);  // 100 is only believed once the stick is unplugged
+    // On USB the charging current lifts the terminal voltage, so it is taken back down before the curve.
+    // The lift tapers off as the cell fills (the charger cuts the current, and a full cell would otherwise
+    // never read 100%), so it is scaled down over the last CHARGING_TAPER_MV.
+    int adjusted = st.mv;
+    if (usb) {
+        int fullMv = CURVE[0].mv + CHARGING_OFFSET_MV;  // where a full cell reads on USB
+        int lift = CHARGING_OFFSET_MV;
+        if (st.mv > fullMv - CHARGING_TAPER_MV) {
+            lift = CHARGING_OFFSET_MV * (fullMv - st.mv) / CHARGING_TAPER_MV;
+            if (lift < 0) lift = 0;
+        }
+        adjusted = st.mv - lift;
+    }
+    int raw = percentFromMv(adjusted);
     // Charging: follow the voltage. On battery the level only goes down, so a noisy reading never
     // makes it jump back up.
     if (st.pct == 255 || usb) st.pct = raw;
