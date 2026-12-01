@@ -496,11 +496,15 @@ paired seats and the signal level.
 sleeps: it is on for a minute after the start and for 30 s after every button press (A or B wakes it; the
 press that wakes it does nothing else). The Tab5 shows a stick's battery in the seat list, and on the Crew
 screen once it is at 25% or below. The percentage is the median voltage of the last 10 s on a Li-ion discharge
-curve. It only goes down while the stick is on battery and shows a `+` while USB is plugged in, then it is an
+curve, which tops out at 4.15 V: that is where a fully charged cell of this size actually rests, so a full stick
+reads 100%. On USB the level is the voltage minus the lift of the charging current, and that lift is tapered away
+towards full (the charger cuts the current as the cell fills), so a stick that has finished charging reads 100%
+rather than looking like it still has to charge further. It only goes down
+while the stick is on battery and shows a `+` while USB is plugged in, then it is an
 estimate, because the charger lifts the voltage. The stick also switches off the 5 V boost converter that
 M5Unified turns on by default (Grove, Hat and IR power, none of which is used): left on, it drained the cell
 and fought the USB supply, so the stick barely charged and its voltage reading jumped by 100 mV. A cell that
-is nearly empty reads 1-5% below 3.5 V.
+is nearly empty reads a few percent below 3.5 V.
 
 **Charge mode.** The stick's charger has a fixed current that the firmware cannot change, and what the stick does
 meanwhile (20 radio packets a second, the IMU at 100 Hz) comes out of it. So a stick that sits still on USB for a
