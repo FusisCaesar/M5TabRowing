@@ -474,8 +474,9 @@ always has the larger angle.
 **Pairing.** Settings → SENSORS → **Oar sensors** → **OPEN**, then **PAIR** on
 the seat (1 is the bow) and press the front button of the stick. The seat is
 bound to that stick for good (the Tab5 remembers it); **FORGET** frees it.
-Pair the sticks one at a time so you know which is which; the 4-digit id shown
-on the stick is shown in the seat list. The row shows `online` seats against
+Pair the sticks one at a time so you know which is which; the 4-character id
+(hexadecimal, so it can contain letters, e.g. `4BE3`) on the stick is the one in
+the seat list. The row shows `online` seats against
 paired seats and the signal level.
 
 **Log.** While a session records, every stroke of every seat adds a row to

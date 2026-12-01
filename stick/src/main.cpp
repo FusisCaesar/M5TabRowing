@@ -160,7 +160,10 @@ void draw(bool buttonDown) {
         canvas.setTextSize(1);
         canvas.setFont(&fonts::Font4);
         canvas.drawString("OAR", W / 2, 18);
-        canvas.setFont(&fonts::Font8);
+        // DejaVu72, not Font8: Font8 is a numbers-only font (digits, ':', '-' and '.'; every other
+        // character is drawn as a space), so a hex id such as 4BE3 lost its letters and read "4 3".
+        // DejaVu72 is about as large and has the whole ASCII set; four characters fit the 240 px width.
+        canvas.setFont(&fonts::DejaVu72);
         canvas.drawString(idText, W / 2, H / 2 + 12);
         canvas.setFont(&fonts::Font2);
         canvas.setTextColor(TFT_LIGHTGREY, TFT_BLACK);
