@@ -27,6 +27,13 @@ MAX_PHASE_S = 6.0
 MID_LEARN_STROKES = 4
 MID_GAIN = 0.5
 MID_MAX_ERR_DEG = 35.0
+CENTRIPETAL_DPS = 15.0
+TANGENTIAL_DPS2 = 50.0
+SHAPE_N = 1200
+FEATHER_MIN_DEG = 30.0
+TURN_SEARCH_S = 0.3
+TILT_SIDE_DEG = 1.0
+NAN = float("nan")
 
 
 class Stroke:
@@ -37,10 +44,23 @@ class Stroke:
         self.catch_deg = catch_deg
         self.finish_deg = finish_deg
         self.recovery_s = recovery_s
+        self.feather_deg = NAN
+        self.feather_s = NAN
+        self.square_s = NAN
+        self.drive_tilt_deg = NAN
+        self.recovery_tilt_deg = NAN
 
 
 def _norm(v):
     return math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2])
+
+
+def _dot(a, b):
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _wrap180(d):
+    return d - 360.0 * math.floor((d + 180.0) / 360.0)
 
 
 class Tracker:
@@ -58,6 +78,7 @@ class Tracker:
         self.zero_off = 0.0
         self.sgn = 1.0
         self.wf = 0.0
+        self.wf_rate = 0.0
         self.cov = [0.0] * 6
         self.shaft = [1.0, 0.0, 0.0]
         self.shaft_valid = False
@@ -92,6 +113,22 @@ class Tracker:
         self.mid_n = 0
         self.mid_sum = 0.0
         self.mid_ref = 0.0
+
+        self.ref_axis = 1
+        self.roll_now = NAN
+        self.el_now = NAN
+        self.shape_t = [0.0] * SHAPE_N
+        self.shape_el = [0.0] * SHAPE_N
+        self.shape_roll = [0.0] * SHAPE_N
+        self.shape_head = 0
+        self.shape_count = 0
+        self.square_valid = False
+        self.square_roll = 0.0
+        self.feather_sgn = 1.0
+        self.tilt_known = False
+        self.tilt_sgn = 1.0
+        self.tilt_diff = 0.0
+        self.tilt_n = 0
 
     def update(self, t, a, w):
         if not self.started:
@@ -140,8 +177,21 @@ class Tracker:
                 u[i] = u[i] * cp - cr[i] * sp + n[i] * nu * (1.0 - cp)
         if abs(m - 1.0) < 0.1:
             k = dt / (0.3 if quiet else 3.0)
+            du = [k * (a[i] / m - u[i]) for i in range(3)]
+            sh = self.shaft
+            if self.shaft_valid and not quiet:
+                h = [u[1] * sh[2] - u[2] * sh[1], u[2] * sh[0] - u[0] * sh[2], u[0] * sh[1] - u[1] * sh[0]]
+                hn = _norm(h)
+                if hn > 0.3:
+                    h = [x / hn for x in h]
+                    ws, wa = self.wf / CENTRIPETAL_DPS, self.wf_rate / TANGENTIAL_DPS2
+                    ws, wa = ws * ws, wa * wa
+                    gs, gh = 1.0 / (1.0 + ws * ws), 1.0 / (1.0 + wa * wa)
+                    ds, dh = _dot(du, sh), _dot(du, h)
+                    for i in range(3):
+                        du[i] += (gs - 1.0) * ds * sh[i] + (gh - 1.0) * dh * h[i]
             for i in range(3):
-                u[i] += k * (a[i] / m - u[i])
+                u[i] += du[i]
         un = _norm(u)
         for i in range(3):
             u[i] /= un
@@ -157,9 +207,11 @@ class Tracker:
                 den = 0.5
             yaw = (yaw - su * ws) / den
         self.theta += yaw * dt
+        self._note_shape(t, su)
         alpha = 1.0 - math.exp(-6.2831853 * RATE_FILTER_HZ * dt)
         prev_wf = self.wf
         self.wf += (yaw - self.wf) * alpha
+        self.wf_rate = (self.wf - prev_wf) / dt
         self._detect(t, t_prev, prev_wf)
 
     def zero(self):
@@ -171,6 +223,137 @@ class Tracker:
 
     def angle_deg(self):
         return self.sgn * (self.theta - self.zero_off)
+
+    def feather_now_deg(self):
+        if not self.square_valid or math.isnan(self.roll_now):
+            return NAN
+        return self.feather_sgn * _wrap180(self.roll_now - self.square_roll)
+
+    def tilt_now_deg(self):
+        return self.tilt_sgn * self.el_now if self.tilt_known and not math.isnan(self.el_now) else NAN
+
+    def _note_shape(self, t, su):
+        r2d = 57.29578
+        self.el_now = self.roll_now = NAN
+        sh = self.shaft
+        if self.shaft_valid:
+            if abs(sh[self.ref_axis]) > 0.8:
+                k = 0
+                for i in range(1, 3):
+                    if abs(sh[i]) < abs(sh[k]):
+                        k = i
+                self.ref_axis = k
+                self.square_valid = False
+            es = sh[self.ref_axis]
+            r = [-es * sh[0], -es * sh[1], -es * sh[2]]
+            r[self.ref_axis] += 1.0
+            rn = _norm(r)
+            r = [x / rn for x in r]
+            q = [sh[1] * r[2] - sh[2] * r[1], sh[2] * r[0] - sh[0] * r[2], sh[0] * r[1] - sh[1] * r[0]]
+            u = self.u
+            self.roll_now = math.atan2(_dot(u, q), _dot(u, r)) * r2d
+            self.el_now = math.asin(max(-1.0, min(1.0, su))) * r2d
+        i = self.shape_head
+        self.shape_t[i] = t
+        self.shape_el[i] = self.el_now
+        self.shape_roll[i] = self.roll_now
+        self.shape_head = (i + 1) % SHAPE_N
+        if self.shape_count < SHAPE_N:
+            self.shape_count += 1
+
+    def _shape_at(self, k):
+        return (self.shape_head - self.shape_count + k + SHAPE_N) % SHAPE_N
+
+    def _crossing(self, a, b, square, sgn, full, up):
+        half = 0.5 * full
+        found = NAN
+        have_prev = False
+        pt = pd = 0.0
+        for k in range(self.shape_count):
+            i = self._shape_at(k)
+            t = self.shape_t[i]
+            if t < a or t > b or math.isnan(self.shape_roll[i]):
+                have_prev = False
+                continue
+            d = sgn * _wrap180(self.shape_roll[i] - square)
+            if have_prev:
+                cross = (pd < half and d >= half) if up else (pd >= half and d < half)
+                if cross:
+                    f = (half - pd) / (d - pd)
+                    found = pt + (t - pt) * f
+                    if up:
+                        return found
+            have_prev = True
+            pt = t
+            pd = d
+        return found
+
+    def _measure_blade(self, s, ct, ft):
+        d2r, r2d = 0.017453292, 57.29578
+        d = ft - ct
+        a, b = ct + 0.25 * d, ft - 0.25 * d
+        el_sum = cs = sn = 0.0
+        n = 0
+        for k in range(self.shape_count):
+            i = self._shape_at(k)
+            if self.shape_t[i] < a or self.shape_t[i] > b or math.isnan(self.shape_roll[i]):
+                continue
+            el_sum += self.shape_el[i]
+            cs += math.cos(self.shape_roll[i] * d2r)
+            sn += math.sin(self.shape_roll[i] * d2r)
+            n += 1
+        if n < 5:
+            return
+        square = math.atan2(sn, cs) * r2d
+        drive_el = el_sum / n
+        if s.recovery_s <= 0:
+            return
+
+        pf = ct - s.recovery_s
+        ra, rb = pf + s.recovery_s / 3.0, ct - s.recovery_s / 3.0
+        rec_el = rcs = rsn = 0.0
+        mn = 0
+        for k in range(self.shape_count):
+            i = self._shape_at(k)
+            t = self.shape_t[i]
+            if t < ra or t > rb or math.isnan(self.shape_roll[i]):
+                continue
+            rec_el += self.shape_el[i]
+            rcs += math.cos(self.shape_roll[i] * d2r)
+            rsn += math.sin(self.shape_roll[i] * d2r)
+            mn += 1
+        if mn < 3:
+            return
+        rec_el /= mn
+
+        diff = drive_el - rec_el
+        self.tilt_diff = 0.8 * self.tilt_diff + 0.2 * diff if self.tilt_n else diff
+        self.tilt_n += 1
+        if self.tilt_diff > TILT_SIDE_DEG:
+            self.tilt_sgn = -1.0
+            self.tilt_known = True
+        elif self.tilt_diff < -TILT_SIDE_DEG:
+            self.tilt_sgn = 1.0
+            self.tilt_known = True
+        if self.tilt_known:
+            s.drive_tilt_deg = self.tilt_sgn * drive_el
+            s.recovery_tilt_deg = self.tilt_sgn * rec_el
+
+        turn = _wrap180(math.atan2(rsn, rcs) * r2d - square)
+        full = abs(turn)
+        sgn = 1.0 if turn >= 0 else -1.0
+        s.feather_deg = full
+        if full < FEATHER_MIN_DEG:
+            return
+        self.square_roll = square
+        self.feather_sgn = sgn
+        self.square_valid = True
+        tf = self._crossing(pf - TURN_SEARCH_S, ct, square, sgn, full, True)
+        ts = self._crossing(pf, ct + TURN_SEARCH_S, square, sgn, full, False)
+        if not math.isnan(tf):
+            s.feather_s = tf - pf
+        if not math.isnan(ts):
+            s.square_s = ct - ts
 
     def _learn_shaft(self, wc, wn, dt):
         c, sh = self.cov, self.shaft
@@ -288,6 +471,9 @@ class Tracker:
         recovery = 0.0
         if self.have_finish and 0.2 <= ct - self.prev_finish_t <= MAX_PHASE_S:
             recovery = ct - self.prev_finish_t
+        s = Stroke((self.strokes + 1) & 255, ct, ft, self.sgn * (cth - self.zero_off),
+                   self.sgn * (fth - self.zero_off), recovery)
+        self._measure_blade(s, ct, ft)
         if self.have_catch and 0.8 < ct - self.prev_catch_t < MAX_PHASE_S * 1.5:
             self.rate = 60.0 / (ct - self.prev_catch_t)
         else:
@@ -297,8 +483,7 @@ class Tracker:
         self.prev_finish_t = ft
         self.have_finish = True
         self.strokes += 1
-        self.last = Stroke(self.strokes & 255, ct, ft, self.sgn * (cth - self.zero_off),
-                           self.sgn * (fth - self.zero_off), recovery)
+        self.last = s
         self.history.append(self.last)
 
         mid = 0.5 * (cth + fth)
@@ -339,16 +524,41 @@ def rot_z(a):
 class Rower:
     """One oar. Angle in degrees, positive towards the stern; the catch is at the angle's maximum."""
 
+    FEATHER_RAMP_S = 0.18
+    TILT_RAMP_S = 0.12
+
     def __init__(self, spm=24.0, drive_frac=0.38, catch_deg=55.0, finish_deg=-35.0, offset_s=0.0,
-                 side=+1, feather_deg=90.0, shaft_tilt_deg=6.0):
+                 side=+1, feather_deg=90.0, drive_tilt_deg=-8.0, recovery_tilt_deg=-1.0, square_early_s=0.25):
         self.period = 60.0 / spm
         self.drive = self.period * drive_frac
         self.catch_deg = catch_deg
         self.finish_deg = finish_deg
         self.offset = offset_s
         self.side = side  # +1: the angle as the stick turns about up, -1: the mirror (bow side / other mounting)
+        self.feather_deg = feather_deg
         self.feather = math.radians(feather_deg)
-        self.shaft_tilt_deg = shaft_tilt_deg
+        self.drive_tilt_deg = drive_tilt_deg  # the shaft's tilt, blade end up positive
+        self.recovery_tilt_deg = recovery_tilt_deg
+        self.square_early_s = square_early_s  # the blade is square again this long before the catch
+
+    # Where the blade's turn and tilt are half way, against the catch and finish.
+    def true_square_s(self):
+        return self.square_early_s + self.FEATHER_RAMP_S / 2
+
+    def true_feather_s(self):
+        return self.FEATHER_RAMP_S / 2
+
+    def tilt(self, t):
+        """The shaft's tilt in degrees: the blade drops at the catch and comes up at the finish."""
+        def s(z):
+            return 0.0 if z <= -0.5 else 1.0 if z >= 0.5 else 0.5 - 0.5 * math.cos(math.pi * (z + 0.5))
+        p = self.phase(t)
+        ramp = self.TILT_RAMP_S
+        if p > (self.drive + self.period) / 2:
+            w = s((p - self.period) / ramp)
+        else:
+            w = s(p / ramp) * (1 - s((p - self.drive) / ramp))
+        return self.recovery_tilt_deg + (self.drive_tilt_deg - self.recovery_tilt_deg) * w
 
     def phase(self, t):
         return ((t - self.offset) % self.period)
@@ -364,15 +574,17 @@ class Rower:
     def feathering(self, t):
         """0 = blade square (drive), feather at the finish, back before the catch."""
         p = self.phase(t)
-        ramp = 0.18
+        ramp = self.FEATHER_RAMP_S
         if p < self.drive:
             return 0.0
         q = p - self.drive
-        rec = self.period - self.drive
+        end = self.period - self.drive - self.square_early_s
         if q < ramp:
             return self.feather * 0.5 * (1 - math.cos(math.pi * q / ramp))
-        if q > rec - ramp:
-            return self.feather * 0.5 * (1 + math.cos(math.pi * (q - (rec - ramp)) / ramp))
+        if q >= end:
+            return 0.0
+        if q > end - ramp:
+            return self.feather * 0.5 * (1 + math.cos(math.pi * (q - (end - ramp)) / ramp))
         return self.feather
 
     def true_turns(self, t_end):
@@ -420,7 +632,7 @@ def simulate(rower, seconds=90.0, fs=100.0, mount=(0.4, -0.7, 1.1), bias=(0.4, -
             return rot_z(th) @ r_mount
         tr = t - row0
         th = math.radians(rower.angle(tr) * rower.side)
-        return rot_z(th) @ rot_y(-math.radians(rower.shaft_tilt_deg)) @ rot_x(rower.feathering(tr)) @ r_mount
+        return rot_z(th) @ rot_y(-math.radians(rower.tilt(tr))) @ rot_x(rower.feathering(tr)) @ r_mount
 
     ts, accs, gyros = [], [], []
     r_prev = orient(-dt)
@@ -473,6 +685,42 @@ def errors(rower, tr, still_s, skip=6):
     return np.array(ce), np.array(fe), np.array(ca), np.array(fa)
 
 
+def blade_errors(rower, tr, skip=6):
+    """Errors of the blade's turn (deg), its timing (ms) and the shaft's tilt (deg), per stroke."""
+    out = {"feather": [], "feather_ms": [], "square_ms": [], "drive_tilt": [], "recovery_tilt": [], "travel": []}
+    for s in tr.history[skip:]:
+        out["feather"].append(s.feather_deg - rower.feather_deg)
+        out["feather_ms"].append((s.feather_s - rower.true_feather_s()) * 1000)
+        out["square_ms"].append((s.square_s - rower.true_square_s()) * 1000)
+        out["drive_tilt"].append(s.drive_tilt_deg - rower.drive_tilt_deg)
+        out["recovery_tilt"].append(s.recovery_tilt_deg - rower.recovery_tilt_deg)
+        out["travel"].append((s.recovery_tilt_deg - s.drive_tilt_deg)
+                             - (rower.recovery_tilt_deg - rower.drive_tilt_deg))
+    return {k: np.array(v) for k, v in out.items()}
+
+
+# The level of the shaft is only as good as "up", which the swing still pulls a little; how far the blade
+# travels between drive and recovery is the difference of two tilts and much better.
+BLADE_TOL = {"feather": 8.0, "feather_ms": 40.0, "square_ms": 40.0, "drive_tilt": 6.0, "recovery_tilt": 6.0,
+             "travel": 1.5}
+
+
+def report_blade(rower, tr):
+    e = blade_errors(rower, tr)
+    bad = []
+    parts = []
+    for k, tol in BLADE_TOL.items():
+        v = e[k]
+        missing = int(np.isnan(v).sum())
+        ok = v[~np.isnan(v)]
+        m = ok.mean() if len(ok) else float("nan")
+        parts.append(f"{k} {m:+5.1f}" + (f" ({missing} unknown)" if missing else ""))
+        if not len(ok) or abs(m) > tol or missing > len(v) // 5:
+            bad.append(k)
+    print("   blade: " + ", ".join(parts))
+    return bad
+
+
 def report(name, rower, tr, still_s):
     ce, fe, ca, fa = errors(rower, tr, still_s)
     if not len(ce):
@@ -516,6 +764,10 @@ def main():
             bad += 1
         if abs(ca.mean()) > 12 or abs(fa.mean()) > 12:
             print("   -> angle out of tolerance")
+            bad += 1
+        blade_bad = report_blade(rower, tr)
+        if blade_bad:
+            print("   -> blade out of tolerance: " + ", ".join(blade_bad))
             bad += 1
 
     # Togetherness between two sticks: the difference of their catches should come out as the offset.

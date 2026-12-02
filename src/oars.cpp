@@ -28,13 +28,25 @@ constexpr uint32_t GROUP_WAIT_MS = 700;  // let the other seats report before th
 constexpr uint32_t PAIR_TIMEOUT_MS = 20000;
 constexpr int PAIR_MIN_RSSI = -95;
 constexpr uint32_t REF_ACTIVE_MS = 6000;  // a seat counts as rowing if it reported a stroke this recently
+constexpr uint32_t PAGE_WAIT_MS = 600;    // a version 2 stroke is taken without its blade page after this
 
 struct Rec {
     bool used = false, resolved = false, groupDone = false;
     uint8_t no = 0;
     int64_t catchUs = 0, finishUs = 0;  // the stick's clock
     float catchDeg = 0, finishDeg = 0, recoveryS = 0;
+    // The blade (version 2 sticks), NAN when unknown. See oartrack::Stroke.
+    float featherDeg = NAN, featherS = NAN, squareS = NAN, driveTiltDeg = NAN, recoveryTiltDeg = NAN;
     uint32_t seenMs = 0;
+};
+
+// A stroke of a version 2 stick while its pages come in.
+struct Pending {
+    int no = -1;
+    uint8_t have = 0;  // a bit per page
+    bool stale = false;
+    uint32_t firstMs = 0;
+    Rec r;
 };
 
 struct Hist {
@@ -60,6 +72,8 @@ struct Seat {
     int battery = -1;
     bool zeroed = false;
     float angle = 0;
+    float feather = NAN, tilt = NAN;  // the blade now, version 2 sticks
+    Pending pend;
     uint32_t pktCount = 0, rateStartMs = 0;
     float pps = 0;
 
@@ -103,6 +117,7 @@ void resetSeatClock(Seat& s) {
     }
     s.lastStrokeNo = -1;
     s.lastCatchUs = 0;
+    s.pend = Pending{};
     for (auto& r : s.ring) r = Rec{};
     s.ringHead = 0;
 }
@@ -163,26 +178,26 @@ void noteOffsetSample(Seat& s, int64_t recvUs) {
     if (have) s.offsetUs = best;
 }
 
-void ingest(int k, const oarproto::Packet& p, int rssi, int64_t recvUs) {
-    Seat& s = seats[k];
+// The clock, signal and battery of a packet of either version. False for a packet already seen.
+bool notePacket(Seat& s, uint32_t ms, uint8_t battery, uint8_t flags, int16_t angleDeci, int rssi, int64_t recvUs) {
     uint32_t nowMs = (uint32_t)(recvUs / 1000);
     if (!s.init) {
         s.init = true;
-        s.stickUs = (int64_t)p.ms * 1000;
-        s.last32 = p.ms;
+        s.stickUs = (int64_t)ms * 1000;
+        s.last32 = ms;
     } else {
-        int32_t d = (int32_t)(p.ms - s.last32);
-        if (d == 0) return;  // the same packet again
+        int32_t d = (int32_t)(ms - s.last32);
+        if (d == 0) return false;  // the same packet again
         if (d < 0) {
-            if (d > -3000) return;  // out of order
+            if (d > -3000) return false;  // out of order
             // The stick restarted: its clock began again.
             resetSeatClock(s);
             s.init = true;
-            s.stickUs = (int64_t)p.ms * 1000;
+            s.stickUs = (int64_t)ms * 1000;
         } else {
             s.stickUs += (int64_t)d * 1000;
         }
-        s.last32 = p.ms;
+        s.last32 = ms;
     }
     noteOffsetSample(s, recvUs);
 
@@ -193,9 +208,9 @@ void ingest(int k, const oarproto::Packet& p, int rssi, int64_t recvUs) {
     s.heard = true;
     s.lastRecvMs = nowMs;
     s.rssi = rssi;
-    s.battery = p.battery <= 100 ? p.battery : -1;
-    s.zeroed = (p.flags & oarproto::FLAG_ZEROED) != 0;
-    s.angle = p.angleDeci * 0.1f;
+    s.battery = battery <= 100 ? battery : -1;
+    s.zeroed = (flags & oarproto::FLAG_ZEROED) != 0;
+    s.angle = angleDeci * 0.1f;
     s.pktCount++;
     if (!s.rateStartMs) s.rateStartMs = nowMs;
     if (nowMs - s.rateStartMs >= 2000) {
@@ -204,6 +219,34 @@ void ingest(int k, const oarproto::Packet& p, int rssi, int64_t recvUs) {
         s.pktCount = 0;
         s.rateStartMs = nowMs;
     }
+    return true;
+}
+
+// Every packet's angles, on our clock: the oar's whole swing, not only its turning points.
+void logLive(int k, const Seat& s) {
+    char f[12] = "", t[12] = "", line[80];
+    if (!isnan(s.feather)) snprintf(f, sizeof(f), "%.1f", s.feather);
+    if (!isnan(s.tilt)) snprintf(t, sizeof(t), "%.1f", s.tilt);
+    snprintf(line, sizeof(line), "%.3f,%d,%.1f,%s,%s\n", tabS(s, s.stickUs), k + 1, s.angle, f, t);
+    logger::write(logger::Stream::OarLive, line);
+}
+
+void addStroke(Seat& s, const Rec& in, uint32_t nowMs) {
+    Rec& r = s.ring[s.ringHead];
+    s.ringHead = (s.ringHead + 1) % RING;
+    r = in;
+    r.used = true;
+    r.seenMs = nowMs;
+    s.strokeTotal++;
+    s.lastStrokeMs = nowMs;
+    s.lastCatchUs = r.catchUs;
+}
+
+void ingest(int k, const oarproto::Packet& p, int rssi, int64_t recvUs) {
+    Seat& s = seats[k];
+    if (!notePacket(s, p.ms, p.battery, p.flags, p.angleDeci, rssi, recvUs)) return;
+    s.feather = s.tilt = NAN;
+    logLive(k, s);
 
     if (!(p.flags & oarproto::FLAG_STROKE) || p.catchAgoMs == oarproto::AGO_NONE ||
         p.finishAgoMs == oarproto::AGO_NONE)
@@ -214,20 +257,71 @@ void ingest(int k, const oarproto::Packet& p, int rssi, int64_t recvUs) {
     // The first packet of a stick repeats a stroke from before we were listening.
     if (first && p.catchAgoMs > 4000) return;
 
-    Rec& r = s.ring[s.ringHead];
-    s.ringHead = (s.ringHead + 1) % RING;
-    r = Rec{};
-    r.used = true;
+    Rec r;
     r.no = p.strokeNo;
     r.catchUs = s.stickUs - (int64_t)p.catchAgoMs * 1000;
     r.finishUs = s.stickUs - (int64_t)p.finishAgoMs * 1000;
     r.catchDeg = p.catchDeci * 0.1f;
     r.finishDeg = p.finishDeci * 0.1f;
     r.recoveryS = p.recoveryMs * 0.001f;
-    r.seenMs = nowMs;
-    s.strokeTotal++;
-    s.lastStrokeMs = nowMs;
-    s.lastCatchUs = r.catchUs;
+    addStroke(s, r, (uint32_t)(recvUs / 1000));
+}
+
+float deciOrNan(int16_t v) { return v == oarproto::NONE16 ? NAN : v * 0.1f; }
+float msOrNan(int16_t v) { return v == oarproto::NONE16 ? NAN : v * 0.001f; }
+float halfOrNan(int8_t v) { return v == oarproto::NONE8 ? NAN : v * 0.5f; }
+
+// A version 2 stroke is used once its times and angles are in; the blade page is waited for a little.
+void commitPending(Seat& s, uint32_t nowMs) {
+    Pending& q = s.pend;
+    if (q.no < 0 || (q.have & 3) != 3) return;
+    s.lastStrokeNo = q.no;
+    if (!q.stale) addStroke(s, q.r, nowMs);
+    q = Pending{};
+}
+
+void ingest2(int k, const oarproto::Packet2& p, int rssi, int64_t recvUs) {
+    Seat& s = seats[k];
+    if (!notePacket(s, p.ms, p.battery, p.flags, p.angleDeci, rssi, recvUs)) return;
+    bool blade = (p.flags & oarproto::FLAG_BLADE) != 0;
+    s.feather = blade ? deciOrNan(p.featherDeci) : NAN;
+    s.tilt = blade ? deciOrNan(p.tiltDeci) : NAN;
+    logLive(k, s);
+
+    if (!(p.flags & oarproto::FLAG_STROKE) || p.strokeNo == s.lastStrokeNo) return;
+    uint32_t nowMs = (uint32_t)(recvUs / 1000);
+    Pending& q = s.pend;
+    if (q.no != p.strokeNo) {
+        commitPending(s, nowMs);  // the one before, if its blade page never came
+        q = Pending{};
+        q.no = p.strokeNo;
+        q.firstMs = nowMs;
+        q.r.no = p.strokeNo;
+    }
+    int page = p.seq % oarproto::PAGES;
+    switch (page) {
+        case oarproto::PAGE_TIMES:
+            if (p.times.catchAgoMs == oarproto::AGO_NONE || p.times.finishAgoMs == oarproto::AGO_NONE) return;
+            q.r.catchUs = s.stickUs - (int64_t)p.times.catchAgoMs * 1000;
+            q.r.finishUs = s.stickUs - (int64_t)p.times.finishAgoMs * 1000;
+            q.r.recoveryS = p.times.recoveryMs * 0.001f;
+            // The first stroke of a stick may be from before we were listening.
+            q.stale = s.lastStrokeNo < 0 && p.times.catchAgoMs > 4000;
+            break;
+        case oarproto::PAGE_ANGLES:
+            q.r.catchDeg = p.angles.catchDeci * 0.1f;
+            q.r.finishDeg = p.angles.finishDeci * 0.1f;
+            q.r.featherDeg = deciOrNan(p.angles.featherDeci);
+            break;
+        default:
+            q.r.squareS = msOrNan(p.blade.squareMs);
+            q.r.featherS = msOrNan(p.blade.featherMs);
+            q.r.driveTiltDeg = halfOrNan(p.blade.driveTiltHalf);
+            q.r.recoveryTiltDeg = halfOrNan(p.blade.recoveryTiltHalf);
+            break;
+    }
+    q.have |= (uint8_t)(1 << page);
+    if (q.have == (1 << oarproto::PAGES) - 1) commitPending(s, nowMs);
 }
 
 // The seat the others are compared with: the highest numbered one that is online and rowing.
@@ -268,10 +362,17 @@ void logStroke(int k, const Seat& s, const Rec& r, const Hist& h) {
         snprintf(offF, sizeof(offF), "%.1f", h.finishOff);
     }
     if (r.recoveryS > 0) snprintf(rec, sizeof(rec), "%.3f", r.recoveryS);
-    char line[200];
-    snprintf(line, sizeof(line), "%.3f,%d,%s,%.3f,%.3f,%s,%s,%.1f,%.1f,%.1f,%.3f,%s,%d,%d\n", board::nowS(), k + 1, id,
-             tabS(s, r.catchUs), tabS(s, r.finishUs), offC, offF, r.catchDeg, r.finishDeg, r.catchDeg - r.finishDeg,
-             h.drive, rec, s.rssi, s.battery);
+    char feather[12] = "", featherMs[12] = "", squareMs[12] = "", driveTilt[12] = "", recTilt[12] = "";
+    if (!isnan(r.featherDeg)) snprintf(feather, sizeof(feather), "%.1f", r.featherDeg);
+    if (!isnan(r.featherS)) snprintf(featherMs, sizeof(featherMs), "%.0f", r.featherS * 1000.0f);
+    if (!isnan(r.squareS)) snprintf(squareMs, sizeof(squareMs), "%.0f", r.squareS * 1000.0f);
+    if (!isnan(r.driveTiltDeg)) snprintf(driveTilt, sizeof(driveTilt), "%.1f", r.driveTiltDeg);
+    if (!isnan(r.recoveryTiltDeg)) snprintf(recTilt, sizeof(recTilt), "%.1f", r.recoveryTiltDeg);
+    char line[240];
+    snprintf(line, sizeof(line), "%.3f,%d,%s,%.3f,%.3f,%s,%s,%.1f,%.1f,%.1f,%.3f,%s,%d,%d,%s,%s,%s,%s,%s\n",
+             board::nowS(), k + 1, id, tabS(s, r.catchUs), tabS(s, r.finishUs), offC, offF, r.catchDeg, r.finishDeg,
+             r.catchDeg - r.finishDeg, h.drive, rec, s.rssi, s.battery, feather, featherMs, squareMs, driveTilt,
+             recTilt);
     logger::write(logger::Stream::Oars, line);
 }
 
@@ -361,7 +462,7 @@ struct SimSeat {
     float lastPhase = -1;
     bool haveCatch = false, announced = true;
     double catchT = 0, finishT = 0, prevFinishT = -1, recovery = 0;
-    uint8_t strokeNo = 0;
+    uint8_t strokeNo = 0, seq = 0;
 };
 SimSeat simSeats[SIM_SEATS];
 uint32_t simLastMs = 0;
@@ -397,24 +498,48 @@ void simTick(uint32_t nowMs) {
         if (ph < SIM_DRIVE_FRAC) a = finishDeg + (catchDeg - finishDeg) * 0.5f * (1.0f + cosf((float)M_PI * ph / SIM_DRIVE_FRAC));
         else a = catchDeg + (finishDeg - catchDeg) * 0.5f * (1.0f + cosf((float)M_PI * (ph - SIM_DRIVE_FRAC) / (1.0f - SIM_DRIVE_FRAC)));
 
-        oarproto::Packet p{};
+        // The blade: square and low in the drive, flat and up in the recovery, square again a little early.
+        float rec = (ph - SIM_DRIVE_FRAC) / (1.0f - SIM_DRIVE_FRAC);
+        float feather = ph < SIM_DRIVE_FRAC ? 0.0f
+                        : rec < 0.1f        ? 900.0f * rec
+                        : rec < 0.8f        ? 90.0f
+                                            : fmaxf(0.0f, 900.0f * (0.9f - rec));
+        float tilt = ph < SIM_DRIVE_FRAC ? -8.0f + 0.5f * k : -1.0f;
+
+        oarproto::Packet2 p{};
         p.magic = oarproto::MAGIC;
-        p.version = oarproto::VERSION;
+        p.version = oarproto::VERSION_2;
         p.id = seats[k].id;
+        p.seq = q.seq++;
         p.ms = (uint32_t)(t * 1000.0) + 50000u * (uint32_t)(k + 1);
-        p.angleDeci = (int16_t)lroundf(a * 10.0f);
         p.battery = (uint8_t)(85 - 7 * k);
-        p.flags = oarproto::FLAG_ZEROED;
+        p.angleDeci = (int16_t)lroundf(a * 10.0f);
+        p.featherDeci = (int16_t)lroundf(feather * 10.0f);
+        p.tiltDeci = (int16_t)lroundf(tilt * 10.0f);
+        p.flags = oarproto::FLAG_ZEROED | oarproto::FLAG_BLADE;
         if (q.strokeNo > 0) {
             p.flags |= oarproto::FLAG_STROKE;
             p.strokeNo = q.strokeNo;
-            p.catchAgoMs = (uint16_t)fmin(65000.0, (t - q.catchT) * 1000.0);
-            p.finishAgoMs = (uint16_t)fmin(65000.0, (t - q.finishT) * 1000.0);
-            p.recoveryMs = q.recovery > 0 ? (uint16_t)(q.recovery * 1000.0) : 0;
-            p.catchDeci = (int16_t)lroundf(catchDeg * 10.0f);
-            p.finishDeci = (int16_t)lroundf(finishDeg * 10.0f);
+            switch (p.seq % oarproto::PAGES) {
+                case oarproto::PAGE_TIMES:
+                    p.times.catchAgoMs = (uint16_t)fmin(65000.0, (t - q.catchT) * 1000.0);
+                    p.times.finishAgoMs = (uint16_t)fmin(65000.0, (t - q.finishT) * 1000.0);
+                    p.times.recoveryMs = q.recovery > 0 ? (uint16_t)(q.recovery * 1000.0) : 0;
+                    break;
+                case oarproto::PAGE_ANGLES:
+                    p.angles.catchDeci = (int16_t)lroundf(catchDeg * 10.0f);
+                    p.angles.finishDeci = (int16_t)lroundf(finishDeg * 10.0f);
+                    p.angles.featherDeci = (int16_t)(880 + 10 * k);
+                    break;
+                default:
+                    p.blade.squareMs = (int16_t)(300 - 50 * k);
+                    p.blade.featherMs = 90;
+                    p.blade.driveTiltHalf = (int8_t)(-16 + k);
+                    p.blade.recoveryTiltHalf = -2;
+                    break;
+            }
         }
-        ingest(k, p, -55 - 3 * k, board::nowUs());
+        ingest2(k, p, -55 - 3 * k, board::nowUs());
     }
 }
 #endif
@@ -456,6 +581,8 @@ void update() {
 #if SIM_MODE
     simTick(nowMs);
 #endif
+    for (auto& s : seats)
+        if (s.id && s.pend.no >= 0 && nowMs - s.pend.firstMs >= PAGE_WAIT_MS) commitPending(s, nowMs);
     int ref = refIndex(nowMs);
     resolveStrokes(nowMs, ref);
     takeSpread(nowMs, ref);
@@ -597,35 +724,40 @@ void onAdvert(const uint8_t* addr, uint8_t addrType, int rssi, const uint8_t* pa
     (void)addrType;
     if (!mutex) return;
     oarproto::Packet p;
-    if (!oarproto::parse(payload, len, p)) return;
+    oarproto::Packet2 p2;
+    bool v2 = oarproto::parse(payload, len, p2);
+    if (!v2 && !oarproto::parse(payload, len, p)) return;
+    uint16_t id = v2 ? p2.id : p.id;
+    uint8_t flags = v2 ? p2.flags : p.flags;
     int64_t recvUs = board::nowUs();
 
     int ps = pairSeat.load();
-    if (ps >= 0 && (p.flags & oarproto::FLAG_BUTTON) && rssi > PAIR_MIN_RSSI) {
+    if (ps >= 0 && (flags & oarproto::FLAG_BUTTON) && rssi > PAIR_MIN_RSSI) {
         {
             Lock lock;
             for (int k = 0; k < MAX_SEATS; k++) {
-                if (k != ps && seats[k].id == p.id) {
+                if (k != ps && seats[k].id == id) {
                     seats[k].id = 0;
                     resetSeat(seats[k]);
                 }
             }
-            seats[ps].id = p.id;
+            seats[ps].id = id;
             resetSeat(seats[ps]);
             countPaired();
             savePrefs();
         }
         pairSeat = -1;
-        char id[5];
-        oarproto::idText(p.id, id);
-        Serial.printf("[oars] seat %d is stick %s (rssi %d)\n", ps + 1, id, rssi);
+        char idText[5];
+        oarproto::idText(id, idText);
+        Serial.printf("[oars] seat %d is stick %s (rssi %d)\n", ps + 1, idText, rssi);
         return;
     }
 
     Lock lock;
     for (int k = 0; k < MAX_SEATS; k++) {
-        if (seats[k].id == p.id && p.id) {
-            ingest(k, p, rssi, recvUs);
+        if (seats[k].id == id && id) {
+            if (v2) ingest2(k, p2, rssi, recvUs);
+            else ingest(k, p, rssi, recvUs);
             return;
         }
     }

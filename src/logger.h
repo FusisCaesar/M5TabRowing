@@ -6,9 +6,9 @@
 
 namespace logger {
 
-// Oars and Raw are opened lazily, on their first line: a session without oar sensors or raw logging has
-// no such file. Everything before Oars is opened when the session starts. Raw must stay last.
-enum class Stream : uint8_t { Strokes = 0, Seconds, Laps, Info, Oars, Raw, Count };
+// Oars, OarLive and Raw are opened lazily, on their first line: a session without oar sensors or raw
+// logging has no such file. Everything before Oars is opened when the session starts. Raw must stay last.
+enum class Stream : uint8_t { Strokes = 0, Seconds, Laps, Info, Oars, OarLive, Raw, Count };
 
 bool begin();
 bool sdReady();
