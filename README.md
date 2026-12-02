@@ -486,6 +486,17 @@ stick measures them the same way, so seats compare fairly with each other, but
 the numbers will not match what you see at the blade. The catch is the turn that
 is followed by the shorter phase (the drive is shorter than the recovery).
 
+**The blade.** The stick also follows the oar turning about its own shaft and the
+tilt of the shaft. Square is learnt from the middle of every drive and feathered
+from the middle of the recovery, so the mounting does not matter. Per stroke it
+sends how far the blade feathered, when it was half way flat after the finish and
+half way square again before the catch, and the tilt of the shaft (positive with
+the blade end up) in the middle of the drive and of the recovery. The difference
+between those two tilts, how far the blade travels up and down, is the reliable
+number. The level itself is only as good as the stick's sense of "up", which the
+swing and the boat's surge still pull by a few degrees. Sticks with older firmware
+keep working; their rows simply have no blade figures.
+
 **Mounting.** Fasten the stick to the oar shaft, any position and direction,
 with the screen where the rower can read it. Fix it so it cannot rotate on the
 shaft. The same stick must stay on the same oar.
@@ -517,6 +528,16 @@ paired seats and the signal level.
 | `catch_deg`, `finish_deg`, `arc_deg` | oar angle at the catch and finish, and the difference |
 | `drive_s`, `recovery_s` | phase times of this stroke on this oar |
 | `rssi`, `battery_pct` | signal and the stick's battery |
+| `feather_deg` | how far the blade turned from square in the recovery before this catch |
+| `feather_ms`, `square_ms` | blade half way flat this long after the previous finish, and half way square again this long before this catch (negative: after it) |
+| `drive_tilt_deg`, `recovery_tilt_deg` | the shaft's tilt in the middle of this drive and of the recovery before it, positive with the blade end up |
+
+The blade columns are empty for sticks with older firmware, and when the stick could not tell (no feathering, or
+not enough strokes yet to know which end is the blade).
+
+Every packet of every stick, about 20 a second, also adds a row to `S####_oarlive.csv`: `t_s` on the session
+clock, `seat`, and the oar's `angle_deg`, `feather_deg` (0 square, about 90 flat) and `tilt_deg` at that moment.
+That is the whole swing of the oar, not only its turning points.
 
 **Battery.** The StickS3 has a 250 mAh cell. To make it last, the stick runs its CPU at 80 MHz and its screen
 sleeps: it is on for a minute after the start and for 30 s after every button press (A or B wakes it; the
@@ -565,7 +586,8 @@ board with the M5Unified library, and the stick runs `NimBLE-Arduino`.
 with slightly different timing and arc, so the Crew screen and the log can be
 seen on the bench. `tools/oar_sim.py` is a Python copy of the stick's tracker
 with a rowing simulation (`--selftest` checks catch and finish timing, bow and
-stroke side, and seat offsets; `--plot` draws it). Change the tracker in
+stroke side, seat offsets, and the blade: feather angle, when it feathers and
+squares, and the shaft's tilt; `--plot` draws it). Change the tracker in
 `stick/src/oar_tracker.h` and the Python copy together.
 
 **Known limits.** The angle drifts a little with the gyro and is pulled back
@@ -675,7 +697,8 @@ Each session writes `/rowing/S####_*.csv` on the SD card:
 | `_strokes.csv` | stroke | rate, drive/recovery time, one-stroke split (`split_s`), the 3-stroke split shown on screen (`split3_s`), speed, distance per stroke, distance, catch depth, check, bounce, position, catch time (`t_s`), and `rescued` when the normal threshold missed it |
 | `_seconds.csv` | second | UTC, position, speed, the 3-stroke split, distance, rate, HDOP, satellites, battery, heart rate (empty without a sensor), free internal heap (`heap_free_b`), largest free internal block (`heap_largest_b`), heart rate state (`hr_state`) and the number of oar sensors heard (`oars_online`) |
 | `_laps.csv` | lap | lap time, distance, average split and rate, strokes, average and maximum heart rate |
-| `_oars.csv` | stroke of an oar sensor | catch and finish time, offset against the stroke seat, oar angles, drive and recovery (only with oar sensors paired, see [Oar sensors](#oar-sensors-experimental)) |
+| `_oars.csv` | stroke of an oar sensor | catch and finish time, offset against the stroke seat, oar angles, drive and recovery, and the blade's feathering and tilt (only with oar sensors paired, see [Oar sensors](#oar-sensors-experimental)) |
+| `_oarlive.csv` | packet of an oar sensor (about 20 a second per stick) | the oar's angle, feather and tilt at that moment |
 | `_info.csv` | setting | build, start time, and the detector settings in use, so a session can be replayed exactly |
 | `_imu.csv` | IMU sample (100 Hz) | raw accelerometer and gyro, filtered and unfiltered surge, vertical, threshold, catch / finish flags, GPS speed, and the boat's motion: sway_lin_g (sideways acceleration), oll_deg and yaw_deg (only with raw logging on) |
 

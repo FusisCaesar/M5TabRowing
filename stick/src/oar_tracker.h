@@ -12,6 +12,11 @@
 //
 // The catch here is the oar turning round at the stern end of the arc, not the blade entering the
 // water. Everything is timed the same way on every stick, so seats can still be compared with each other.
+//
+// The blade: the turn of the oar about its own shaft is "up" seen round the shaft, from a fixed direction
+// on the stick. Where it is square is learnt from the middle of every drive, so the mounting does not
+// matter; feathered is the middle of the recovery. The tilt of the shaft is the angle between the shaft
+// and level; which end is the blade is learnt from the stroke too: it is lower in the drive.
 
 #include <math.h>
 #include <stdint.h>
@@ -26,12 +31,24 @@ constexpr float MAX_PHASE_S = 6.0f;        // longer than this is a pause
 constexpr int MID_LEARN_STROKES = 4;       // strokes that set where the arc is centred after a zero
 constexpr float MID_GAIN = 0.5f;           // share of the drift taken out per stroke
 constexpr float MID_MAX_ERR_DEG = 35.0f;   // a bigger jump of the arc is a new position, not drift
+constexpr float CENTRIPETAL_DPS = 15.0f;   // swing rate at which "up" along the shaft is trusted half
+constexpr float TANGENTIAL_DPS2 = 50.0f;   // swing acceleration at which "up" across the shaft is trusted half
+constexpr int SHAPE_N = 1200;              // 12 s of samples at 100 Hz: the longest recovery and drive
+constexpr float FEATHER_MIN_DEG = 30.0f;   // a smaller turn of the blade is not feathering
+constexpr float TURN_SEARCH_S = 0.3f;      // the blade may turn this far past the catch or before the finish
+constexpr float TILT_SIDE_DEG = 1.0f;      // drive and recovery tilt must differ this much to tell the blade end
 
 struct Stroke {
     uint8_t no = 0;
     double catchT = 0, finishT = 0;  // seconds on the caller's clock
     float catchDeg = 0, finishDeg = 0;
     float recoveryS = 0;  // previous finish to this catch, 0 = unknown
+    // The blade, over the recovery before this catch and over this drive. NAN when unknown.
+    float featherDeg = NAN;       // how far the blade turned from square in the recovery
+    float featherS = NAN;         // it was half way flat this long after the previous finish
+    float squareS = NAN;          // it was half way square again this long before the catch (negative: after)
+    float driveTiltDeg = NAN;     // the shaft's tilt in the middle of the drive, positive with the blade end up
+    float recoveryTiltDeg = NAN;  // the same in the middle of the recovery
 };
 
 class Tracker {
@@ -87,7 +104,26 @@ public:
         }
         if (fabsf(m - 1.0f) < 0.1f) {
             float k = dt / (quiet ? 0.3f : 3.0f);
-            for (int i = 0; i < 3; i++) u_[i] += k * (a[i] / m - u_[i]);
+            float du[3] = {k * (a[0] / m - u_[0]), k * (a[1] / m - u_[1]), k * (a[2] / m - u_[2])};
+            if (shaftValid_ && !quiet) {
+                // The swing pushes the stick along the shaft (centripetal, gone where the oar turns round)
+                // and across it (tangential, gone where the swing is steady). Each part of "up" is only
+                // pulled towards the accelerometer while its push is small; the blade dropping at the catch
+                // turns the oar about a level axis, and an "up" that is off would leak that into the swing.
+                float h[3] = {u_[1] * shaft_[2] - u_[2] * shaft_[1], u_[2] * shaft_[0] - u_[0] * shaft_[2],
+                              u_[0] * shaft_[1] - u_[1] * shaft_[0]};
+                float hn = norm(h);
+                if (hn > 0.3f) {
+                    for (int i = 0; i < 3; i++) h[i] /= hn;
+                    float ws = wf_ / CENTRIPETAL_DPS, wa = wfRate_ / TANGENTIAL_DPS2;
+                    ws *= ws;
+                    wa *= wa;
+                    float gs = 1.0f / (1.0f + ws * ws), gh = 1.0f / (1.0f + wa * wa);
+                    float ds = dot(du, shaft_), dh = dot(du, h);
+                    for (int i = 0; i < 3; i++) du[i] += (gs - 1.0f) * ds * shaft_[i] + (gh - 1.0f) * dh * h[i];
+                }
+            }
+            for (int i = 0; i < 3; i++) u_[i] += du[i];
         }
         float un = norm(u_);
         for (int i = 0; i < 3; i++) u_[i] /= un;
@@ -107,9 +143,11 @@ public:
             yaw = (yaw - su * ws) / den;
         }
         theta_ += yaw * dt;
+        noteShape(t, su);
         float alpha = 1.0f - expf(-6.2831853f * RATE_FILTER_HZ * dt);
         float prevWf = wf_;
         wf_ += (yaw - wf_) * alpha;
+        wfRate_ = (wf_ - prevWf) / dt;
         detect(t, tPrev, prevWf);
     }
 
@@ -131,9 +169,147 @@ public:
     // Strokes per minute from the last two catches, 0 when unknown or stale.
     float rateSpm(double now) const { return rate_ > 0 && now - last_.catchT < 8.0 ? rate_ : 0; }
     float arcDeg() const { return arcEma_; }
+    // The blade's turn now: 0 square, about 90 feathered. NAN until a stroke has shown both.
+    float featherNowDeg() const {
+        if (!squareValid_ || isnan(rollNow_)) return NAN;
+        return featherSgn_ * wrap180(rollNow_ - squareRoll_);
+    }
+    // The shaft's tilt now, positive with the blade end up. NAN until the blade end is known.
+    float tiltNowDeg() const { return tiltKnown_ && !isnan(elNow_) ? tiltSgn_ * elNow_ : NAN; }
 
 private:
     static float norm(const float* v) { return sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); }
+    static float dot(const float* a, const float* b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+    static float wrap180(float d) { return d - 360.0f * floorf((d + 180.0f) / 360.0f); }
+
+    // The blade's turn and the shaft's tilt for this sample, kept for the next stroke.
+    void noteShape(double t, float su) {
+        const float R2D = 57.29578f;
+        elNow_ = rollNow_ = NAN;
+        if (shaftValid_) {
+            // The turn is measured from a stick axis well off the shaft; a new one starts a new zero.
+            if (fabsf(shaft_[refAxis_]) > 0.8f) {
+                int k = 0;
+                for (int i = 1; i < 3; i++)
+                    if (fabsf(shaft_[i]) < fabsf(shaft_[k])) k = i;
+                refAxis_ = k;
+                squareValid_ = false;
+            }
+            float es = shaft_[refAxis_];
+            float r[3] = {-es * shaft_[0], -es * shaft_[1], -es * shaft_[2]};
+            r[refAxis_] += 1.0f;
+            float rn = norm(r);
+            for (int i = 0; i < 3; i++) r[i] /= rn;
+            float q[3] = {shaft_[1] * r[2] - shaft_[2] * r[1], shaft_[2] * r[0] - shaft_[0] * r[2],
+                          shaft_[0] * r[1] - shaft_[1] * r[0]};
+            rollNow_ = atan2f(dot(u_, q), dot(u_, r)) * R2D;
+            elNow_ = asinf(su > 1.0f ? 1.0f : (su < -1.0f ? -1.0f : su)) * R2D;
+        }
+        shapeT_[shapeHead_] = t;
+        shapeEl_[shapeHead_] = elNow_;
+        shapeRoll_[shapeHead_] = rollNow_;
+        shapeHead_ = (shapeHead_ + 1) % SHAPE_N;
+        if (shapeCount_ < SHAPE_N) shapeCount_++;
+    }
+
+    // Index of the k-th oldest sample kept.
+    int shapeAt(int k) const { return (shapeHead_ - shapeCount_ + k + SHAPE_N) % SHAPE_N; }
+
+    // When the blade's turn from square (signed so feathered is positive) crosses half of `full` between
+    // a and b: the first time it goes up, or the last time it comes down. NAN when it does not.
+    float crossing(double a, double b, float square, float sgn, float full, bool up) const {
+        const float half = 0.5f * full;
+        float found = NAN;
+        bool havePrev = false;
+        double pt = 0;
+        float pd = 0;
+        for (int k = 0; k < shapeCount_; k++) {
+            int i = shapeAt(k);
+            double t = shapeT_[i];
+            if (t < a || t > b || isnan(shapeRoll_[i])) {
+                havePrev = false;
+                continue;
+            }
+            float d = sgn * wrap180(shapeRoll_[i] - square);
+            if (havePrev) {
+                bool cross = up ? (pd < half && d >= half) : (pd >= half && d < half);
+                if (cross) {
+                    float f = (half - pd) / (d - pd);
+                    found = (float)(pt + (t - pt) * f);
+                    if (up) return found;
+                }
+            }
+            havePrev = true;
+            pt = t;
+            pd = d;
+        }
+        return found;
+    }
+
+    // The blade over the recovery before this catch (when known) and over this drive.
+    void measureBlade(Stroke& s, double ct, double ft) {
+        const float D2R = 0.017453292f, R2D = 57.29578f;
+        double d = ft - ct;
+        double a = ct + 0.25 * d, b = ft - 0.25 * d;
+        float elSum = 0, cs = 0, sn = 0;
+        int n = 0;
+        for (int k = 0; k < shapeCount_; k++) {
+            int i = shapeAt(k);
+            if (shapeT_[i] < a || shapeT_[i] > b || isnan(shapeRoll_[i])) continue;
+            elSum += shapeEl_[i];
+            cs += cosf(shapeRoll_[i] * D2R);
+            sn += sinf(shapeRoll_[i] * D2R);
+            n++;
+        }
+        if (n < 5) return;
+        float square = atan2f(sn, cs) * R2D;
+        float driveEl = elSum / n;
+        if (s.recoveryS <= 0) return;
+
+        double pf = ct - s.recoveryS;
+        double ra = pf + s.recoveryS / 3.0, rb = ct - s.recoveryS / 3.0;
+        float recEl = 0, rcs = 0, rsn = 0;
+        int mn = 0;
+        for (int k = 0; k < shapeCount_; k++) {
+            int i = shapeAt(k);
+            double t = shapeT_[i];
+            if (t < ra || t > rb || isnan(shapeRoll_[i])) continue;
+            recEl += shapeEl_[i];
+            rcs += cosf(shapeRoll_[i] * D2R);
+            rsn += sinf(shapeRoll_[i] * D2R);
+            mn++;
+        }
+        if (mn < 3) return;
+        recEl /= mn;
+
+        // The blade end is lower in the drive than in the recovery.
+        tiltDiff_ = tiltN_ ? 0.8f * tiltDiff_ + 0.2f * (driveEl - recEl) : driveEl - recEl;
+        tiltN_++;
+        if (tiltDiff_ > TILT_SIDE_DEG) {
+            tiltSgn_ = -1.0f;
+            tiltKnown_ = true;
+        } else if (tiltDiff_ < -TILT_SIDE_DEG) {
+            tiltSgn_ = 1.0f;
+            tiltKnown_ = true;
+        }
+        if (tiltKnown_) {
+            s.driveTiltDeg = tiltSgn_ * driveEl;
+            s.recoveryTiltDeg = tiltSgn_ * recEl;
+        }
+
+        float turn = wrap180(atan2f(rsn, rcs) * R2D - square);
+        float full = fabsf(turn);
+        float sgn = turn >= 0 ? 1.0f : -1.0f;
+        s.featherDeg = full;
+        if (full < FEATHER_MIN_DEG) return;
+        squareRoll_ = square;
+        featherSgn_ = sgn;
+        squareValid_ = true;
+        float tf = crossing(pf - TURN_SEARCH_S, ct, square, sgn, full, true);
+        float ts = crossing(pf, ct + TURN_SEARCH_S, square, sgn, full, false);
+        if (!isnan(tf)) s.featherS = (float)(tf - pf);
+        if (!isnan(ts)) s.squareS = (float)(ct - ts);
+    }
 
     // The shaft is the axis the gyro turns about hardest: the feathering is several times faster than
     // the swing of the oar. It is the dominant direction of the rotation-rate covariance, found with a
@@ -261,6 +437,7 @@ private:
         s.recoveryS = 0;
         if (haveFinish_ && ct - prevFinishT_ >= 0.2 && ct - prevFinishT_ <= MAX_PHASE_S)
             s.recoveryS = (float)(ct - prevFinishT_);
+        measureBlade(s, ct, ft);
         if (haveCatch_ && ct - prevCatchT_ > 0.8 && ct - prevCatchT_ < MAX_PHASE_S * 1.5)
             rate_ = (float)(60.0 / (ct - prevCatchT_));
         else
@@ -299,7 +476,7 @@ private:
     float bias_[3] = {0, 0, 0};
     float stillS_ = 0;
     float theta_ = 0, zeroOff_ = 0, sgn_ = 1.0f;
-    float wf_ = 0;
+    float wf_ = 0, wfRate_ = 0;  // filtered swing rate and how fast it changes
     float cov_[6] = {0, 0, 0, 0, 0, 0};  // rotation rate covariance: xx xy xz yy yz zz
     float shaft_[3] = {1, 0, 0};         // the oar's own axis, in the stick's frame
     bool shaftValid_ = false;
@@ -329,6 +506,18 @@ private:
     bool midRefValid_ = false;
     int midN_ = 0;
     float midSum_ = 0, midRef_ = 0;
+
+    // The blade.
+    int refAxis_ = 1;
+    float rollNow_ = NAN, elNow_ = NAN;
+    double shapeT_[SHAPE_N] = {};
+    float shapeEl_[SHAPE_N] = {}, shapeRoll_[SHAPE_N] = {};
+    int shapeHead_ = 0, shapeCount_ = 0;
+    bool squareValid_ = false;
+    float squareRoll_ = 0, featherSgn_ = 1.0f;
+    bool tiltKnown_ = false;
+    float tiltSgn_ = 1.0f, tiltDiff_ = 0;
+    int tiltN_ = 0;
 };
 
 }  // namespace oartrack

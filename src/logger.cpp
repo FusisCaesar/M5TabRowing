@@ -27,7 +27,7 @@ struct Msg {
     char text[MAX_LINE_LEN];
 };
 
-const char* const SUFFIX[] = {"strokes", "seconds", "laps", "info", "oars", "imu"};
+const char* const SUFFIX[] = {"strokes", "seconds", "laps", "info", "oars", "oarlive", "imu"};
 const char* const HEADER[] = {
     "elapsed_s,stroke,rate_spm,interval_s,drive_s,recovery_s,ratio,split_s,speed_mps,dps_m,"
     "distance_m,peak_decel_g,check_mg,bounce_mg,lat,lon,t_s,rescued,split3_s\n",
@@ -36,7 +36,8 @@ const char* const HEADER[] = {
     "lap,elapsed_s,lap_time_s,lap_distance_m,avg_split_s,avg_rate_spm,strokes,avg_hr_bpm,max_hr_bpm\n",
     "key,value\n",
     "t_s,seat,stick,catch_t_s,finish_t_s,catch_offset_ms,finish_offset_ms,catch_deg,finish_deg,arc_deg,drive_s,"
-    "recovery_s,rssi,battery_pct\n",
+    "recovery_s,rssi,battery_pct,feather_deg,feather_ms,square_ms,drive_tilt_deg,recovery_tilt_deg\n",
+    "t_s,seat,angle_deg,feather_deg,tilt_deg\n",
     "t_s,ax_g,ay_g,az_g,gx_dps,gy_dps,gz_dps,surge_g,threshold_g,catch,gps_mps,surge_lin_g,vert_g,finish,sway_lin_g,roll_deg,yaw_deg\n",
 };
 static_assert(sizeof(SUFFIX) / sizeof(SUFFIX[0]) == (int)Stream::Count, "one suffix per stream");
@@ -120,7 +121,7 @@ void task(void*) {
                 case Kind::Line: {
                     if (current < 0) break;
                     File& f = files[(int)msg.stream];
-                    if (!f && (msg.stream == Stream::Oars || msg.stream == Stream::Raw)) openFile(current, msg.stream, label);
+                    if (!f && msg.stream >= Stream::Oars) openFile(current, msg.stream, label);
                     if (f) f.print(msg.text);
                     break;
                 }

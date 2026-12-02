@@ -87,6 +87,20 @@ int16_t deci(float deg) {
     return (int16_t)lroundf(v);
 }
 
+int16_t deciOrNone(float deg) { return isnan(deg) ? oarproto::NONE16 : deci(deg); }
+
+int16_t msOrNone(float s) {
+    if (isnan(s)) return oarproto::NONE16;
+    float v = s * 1000.0f;
+    return (int16_t)lroundf(v > 32000 ? 32000 : (v < -32000 ? -32000 : v));
+}
+
+int8_t halfOrNone(float deg) {
+    if (isnan(deg)) return oarproto::NONE8;
+    float v = deg * 2.0f;
+    return (int8_t)lroundf(v > 127 ? 127 : (v < -127 ? -127 : v));
+}
+
 NimBLEAdvertising* adv = nullptr;
 
 void bleBegin() {
@@ -99,8 +113,8 @@ void bleBegin() {
     adv->setMaxInterval(80);
 }
 
-void advertise(const oarproto::Packet& p) {
-    uint8_t buf[2 + sizeof(oarproto::Packet)];
+void advertise(const oarproto::Packet2& p) {
+    uint8_t buf[2 + sizeof(oarproto::Packet2)];
     buf[0] = oarproto::COMPANY_ID & 0xFF;
     buf[1] = oarproto::COMPANY_ID >> 8;
     memcpy(buf + 2, &p, sizeof(p));
@@ -112,26 +126,44 @@ void advertise(const oarproto::Packet& p) {
 }
 
 void buildAndAdvertise(bool buttonDown) {
-    oarproto::Packet p{};
+    oarproto::Packet2 p{};
     uint32_t ms = nowMs();
     p.magic = oarproto::MAGIC;
-    p.version = oarproto::VERSION;
+    p.version = oarproto::VERSION_2;
     p.id = stickId;
     p.seq = seq++;
     p.ms = ms;
-    p.angleDeci = deci(tracker.angleDeg());
     p.battery = batteryPct;
-    p.flags = (buttonDown ? oarproto::FLAG_BUTTON : 0) | (tracker.zeroed() ? oarproto::FLAG_ZEROED : 0);
+    p.angleDeci = deci(tracker.angleDeg());
+    float feather = tracker.featherNowDeg(), tilt = tracker.tiltNowDeg();
+    p.featherDeci = deciOrNone(feather);
+    p.tiltDeci = deciOrNone(tilt);
+    p.flags = (buttonDown ? oarproto::FLAG_BUTTON : 0) | (tracker.zeroed() ? oarproto::FLAG_ZEROED : 0) |
+              (!isnan(feather) || !isnan(tilt) ? oarproto::FLAG_BLADE : 0);
     if (tracker.strokeCount() > 0) {
         const oartrack::Stroke& s = tracker.last();
         p.flags |= oarproto::FLAG_STROKE;
         p.strokeNo = s.no;
-        p.catchAgoMs = agoMs(ms, s.catchT);
-        p.finishAgoMs = agoMs(ms, s.finishT);
-        float rec = s.recoveryS * 1000.0f;
-        p.recoveryMs = rec > 0 && rec < 65000 ? (uint16_t)rec : 0;
-        p.catchDeci = deci(s.catchDeg);
-        p.finishDeci = deci(s.finishDeg);
+        switch (p.seq % oarproto::PAGES) {
+            case oarproto::PAGE_TIMES: {
+                p.times.catchAgoMs = agoMs(ms, s.catchT);
+                p.times.finishAgoMs = agoMs(ms, s.finishT);
+                float rec = s.recoveryS * 1000.0f;
+                p.times.recoveryMs = rec > 0 && rec < 65000 ? (uint16_t)rec : 0;
+                break;
+            }
+            case oarproto::PAGE_ANGLES:
+                p.angles.catchDeci = deci(s.catchDeg);
+                p.angles.finishDeci = deci(s.finishDeg);
+                p.angles.featherDeci = deciOrNone(s.featherDeg);
+                break;
+            default:
+                p.blade.squareMs = msOrNone(s.squareS);
+                p.blade.featherMs = msOrNone(s.featherS);
+                p.blade.driveTiltHalf = halfOrNone(s.driveTiltDeg);
+                p.blade.recoveryTiltHalf = halfOrNone(s.recoveryTiltDeg);
+                break;
+        }
     }
     advertise(p);
 }
@@ -406,8 +438,9 @@ void loop() {
     }
     if (now - lastLog >= 5000) {
         lastLog = now;
-        Serial.printf("[oar] angle %.1f strokes %lu rate %.1f still %d zero %d bat %u%% %d mV%s screen %d\n",
-                      tracker.angleDeg(), (unsigned long)tracker.strokeCount(), tracker.rateSpm(nowS()),
+        Serial.printf("[oar] angle %.1f feather %.0f tilt %.1f strokes %lu rate %.1f still %d zero %d bat %u%% %d mV%s screen %d\n",
+                      tracker.angleDeg(), tracker.featherNowDeg(), tracker.tiltNowDeg(),
+                      (unsigned long)tracker.strokeCount(), tracker.rateSpm(nowS()),
                       tracker.still(), tracker.zeroed(), batteryPct, oarbat::millivolts(),
                       oarbat::usb() ? " usb" : "", screenOn);
     }

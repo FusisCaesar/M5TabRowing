@@ -78,9 +78,10 @@ STATIC = {
     "/vendor/leaflet.css": ("vendor/leaflet.css", "text/css; charset=utf-8"),
 }
 OARS_SUFFIX = "_oars.csv"
-# The files the analysis of a recording is made from. The oar log is not one of them: it is read on its own.
+OARLIVE_SUFFIX = "_oarlive.csv"
+# The files the analysis of a recording is made from. The oar logs are not among them: they are read on their own.
 ANALYSIS_SUFFIXES = ("_imu.csv", "_info.csv", "_seconds.csv", "_laps.csv", "_strokes.csv")
-UPLOAD_SUFFIXES = ANALYSIS_SUFFIXES + (OARS_SUFFIX,)
+UPLOAD_SUFFIXES = ANALYSIS_SUFFIXES + (OARS_SUFFIX, OARLIVE_SUFFIX)
 # A name you gave a stored session. It lives beside the recording, so it is kept with it and goes with it.
 NAME_SUFFIX = "_name.txt"
 NAME_MAX = 60

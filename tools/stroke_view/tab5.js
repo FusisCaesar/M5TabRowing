@@ -33,7 +33,7 @@ function sessionsFromLines(lines) {
     const id = "S" + m[2];
     let session = sessions.get(id);
     if (!session) {
-      const stem = m[1].replace(/_(imu|info|strokes|seconds|laps|marks|oars)\.csv$/, "").replace(/_/g, " ");
+      const stem = m[1].replace(/_(imu|info|strokes|seconds|laps|marks|oars|oarlive)\.csv$/, "").replace(/_/g, " ");
       session = { id, name: stem || id, files: [] };
       sessions.set(id, session);
     }
@@ -462,7 +462,7 @@ async function getFromTab5() {
     const sessions = await tab5.list();
     const session = sessions.find((item) => item.id === id);
     if (!session) throw new Error(copy.empty);
-    const wanted = session.files.filter((file) => /_(imu|info|seconds|laps|strokes|oars)\.csv$/.test(file.name));
+    const wanted = session.files.filter((file) => /_(imu|info|seconds|laps|strokes|oars|oarlive)\.csv$/.test(file.name));
     const imu = wanted.find((file) => file.name.endsWith("_imu.csv"));
     if (!imu) throw new Error(copy.empty);
     if (imu.size > TAB5_MAX) throw new Error(copy.tooBig(imu.name, megabytes(imu.size)));
