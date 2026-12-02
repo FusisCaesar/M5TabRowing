@@ -4314,7 +4314,7 @@ void drawSeats() {
             infoColor = th->accent;
         } else if (s.paired && s.online) {
             snprintf(info, sizeof(info), "%s  %d dBm  %d%%  %s", s.idText, s.rssi,
-                     s.battery < 0 ? 0 : s.battery, s.zeroed ? "zeroed" : "not zeroed");
+                     s.battery < 0 ? 0 : s.battery, s.autoZero ? "auto zero" : s.zeroed ? "zeroed" : "not zeroed");
             infoColor = th->ok;
         } else if (s.paired) {
             snprintf(info, sizeof(info), "%s  OFFLINE", s.idText);

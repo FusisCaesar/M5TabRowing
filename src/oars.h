@@ -28,6 +28,7 @@ struct SeatView {
     int rssi = 0;
     int battery = -1;  // percent, -1 unknown
     bool zeroed = false;
+    bool autoZero = false;  // zeroed by the stick itself rather than by hand
     float angleDeg = 0;  // oar angle now, positive towards the stern
     float packetsPerS = 0;
     int strokes = 0;  // strokes received since the app started

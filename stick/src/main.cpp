@@ -1,7 +1,8 @@
 // Oar sensor for the M5Stack StickS3. See ../README.md ("Oar sensors") and oar_tracker.h.
 //
 // Fasten the stick to the oar, anywhere and in any direction, with its screen where the rower can see
-// it. Hold the front button for two seconds with the oar square to the boat to set the angle to zero.
+// it. After a dozen or so strokes it finds square to the boat itself; holding the front button for two
+// seconds with the oar square sets the angle to zero by hand instead.
 // The stick tells the Tab5 the angle of the oar and, for every stroke, when its catch and finish were,
 // by Bluetooth advertisements: nothing is paired, nothing connects.
 
@@ -139,6 +140,7 @@ void buildAndAdvertise(bool buttonDown) {
     p.featherDeci = deciOrNone(feather);
     p.tiltDeci = deciOrNone(tilt);
     p.flags = (buttonDown ? oarproto::FLAG_BUTTON : 0) | (tracker.zeroed() ? oarproto::FLAG_ZEROED : 0) |
+              (tracker.autoZeroed() ? oarproto::FLAG_AUTO_ZERO : 0) |
               (!isnan(feather) || !isnan(tilt) ? oarproto::FLAG_BLADE : 0);
     if (tracker.strokeCount() > 0) {
         const oartrack::Stroke& s = tracker.last();
@@ -262,6 +264,9 @@ void draw(bool buttonDown) {
     } else if (!tracker.zeroed()) {
         canvas.setTextColor(TFT_DARKGREY, TFT_BLACK);
         canvas.drawString("A hold: zero", W - 6, 102);
+    } else if (tracker.autoZeroed()) {
+        canvas.setTextColor(TFT_DARKGREY, TFT_BLACK);
+        canvas.drawString("auto zero", W - 6, 102);
     }
     canvas.setTextColor(TFT_WHITE, TFT_BLACK);
     canvas.pushSprite(0, 0);
@@ -438,10 +443,10 @@ void loop() {
     }
     if (now - lastLog >= 5000) {
         lastLog = now;
-        Serial.printf("[oar] angle %.1f feather %.0f tilt %.1f strokes %lu rate %.1f still %d zero %d bat %u%% %d mV%s screen %d\n",
+        Serial.printf("[oar] angle %.1f feather %.0f tilt %.1f strokes %lu rate %.1f still %d zero %s bat %u%% %d mV%s screen %d\n",
                       tracker.angleDeg(), tracker.featherNowDeg(), tracker.tiltNowDeg(),
-                      (unsigned long)tracker.strokeCount(), tracker.rateSpm(nowS()),
-                      tracker.still(), tracker.zeroed(), batteryPct, oarbat::millivolts(),
+                      (unsigned long)tracker.strokeCount(), tracker.rateSpm(nowS()), tracker.still(),
+                      tracker.autoZeroed() ? "auto" : tracker.zeroed() ? "hand" : "no", batteryPct, oarbat::millivolts(),
                       oarbat::usb() ? " usb" : "", screenOn);
     }
     serialCommands(now);

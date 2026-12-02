@@ -501,10 +501,22 @@ keep working; their rows simply have no blade figures.
 with the screen where the rower can read it. Fix it so it cannot rotate on the
 shaft. The same stick must stay on the same oar.
 
-**Zeroing.** With the oar square to the boat (blade at right angles), hold the
-front button (A) for two seconds. The screen flashes and that position becomes
-0 degrees. Until a stick is zeroed the angle is relative to where it started,
-and the stick shows `not zeroed`. The B button switches between the angle and
+**Zeroing.** A stick zeroes itself after about 15 to 20 strokes. The oar turns
+about a pin that is fixed to the boat, so across the boat the stick only feels
+gravity and the oar's own swing about that pin; the boat's surge runs along it.
+The stick keeps a running fit (about the last 40 s) of the one level direction
+for which that holds, and with it where on the oar it sits. Once that direction
+comes out the same (within 2°) four strokes running, it becomes 0 degrees, and
+from then on it follows slowly. The stick shows `auto zero` and the Crew screen
+`auto zero` for that seat. In the simulation it lands within about 6° of
+square, with full boat surge; less surge (a slow paddle) makes it less sure.
+For an exact zero, hold the front button (A) for two seconds with the oar
+square to the boat (blade at right angles): the screen flashes and that
+position becomes 0 degrees, and a zero by hand is kept over the auto zero.
+Until a stick is zeroed either way the angle is relative to where it started,
+and the stick shows `not zeroed`. Knowing where it sits on the oar also lets the
+stick take the oar's swing out of its accelerometer, which keeps its sense of
+"up" from drifting over a long session. The B button switches between the angle and
 a large version of its id. The stick works out which way is the bow: the catch
 always has the larger angle.
 
@@ -587,13 +599,16 @@ with slightly different timing and arc, so the Crew screen and the log can be
 seen on the bench. `tools/oar_sim.py` is a Python copy of the stick's tracker
 with a rowing simulation (`--selftest` checks catch and finish timing, bow and
 stroke side, seat offsets, and the blade: feather angle, when it feathers and
-squares, and the shaft's tilt; `--plot` draws it). Change the tracker in
+squares, and the shaft's tilt; every case also rows once without a zero by hand
+and checks that the auto zero lands within 10° by stroke 30; `--plot` draws it).
+The simulated stick sits off the pin on the oar and the boat surges and sways. Change the tracker in
 `stick/src/oar_tracker.h` and the Python copy together.
 
 **Known limits.** The angle drifts a little with the gyro and is pulled back
 towards the middle of the arc every stroke, so very short or very irregular
-strokes read less well. Over a long session with a stick that was knocked loose
-the zero may be off; zero again. How many packets reach the Tab5 while the
+strokes read less well. A stick that was knocked loose follows its new place
+through the auto zero, unless it was zeroed by hand; then zero again. The auto
+zero has only been tried in simulation so far, not yet on the water. How many packets reach the Tab5 while the
 heart rate sensor and the Shelly button are also in range has not been measured
 on the water yet.
 

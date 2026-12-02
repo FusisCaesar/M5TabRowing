@@ -70,7 +70,7 @@ struct Seat {
     uint32_t maxGapMs = 0;  // longest silence since the last status line (diagnostics)
     int rssi = 0;
     int battery = -1;
-    bool zeroed = false;
+    bool zeroed = false, autoZero = false;
     float angle = 0;
     float feather = NAN, tilt = NAN;  // the blade now, version 2 sticks
     Pending pend;
@@ -210,6 +210,7 @@ bool notePacket(Seat& s, uint32_t ms, uint8_t battery, uint8_t flags, int16_t an
     s.rssi = rssi;
     s.battery = battery <= 100 ? battery : -1;
     s.zeroed = (flags & oarproto::FLAG_ZEROED) != 0;
+    s.autoZero = s.zeroed && (flags & oarproto::FLAG_AUTO_ZERO) != 0;
     s.angle = angleDeci * 0.1f;
     s.pktCount++;
     if (!s.rateStartMs) s.rateStartMs = nowMs;
@@ -608,6 +609,7 @@ View view() {
         o.rssi = s.rssi;
         o.battery = s.battery;
         o.zeroed = s.zeroed;
+        o.autoZero = s.autoZero;
         o.angleDeg = s.angle;
         o.packetsPerS = o.online ? s.pps : 0;
         o.strokes = s.strokeTotal;

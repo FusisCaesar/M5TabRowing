@@ -17,6 +17,13 @@
 // on the stick. Where it is square is learnt from the middle of every drive, so the mounting does not
 // matter; feathered is the middle of the recovery. The tilt of the shaft is the angle between the shaft
 // and level; which end is the blade is learnt from the stroke too: it is lower in the drive.
+//
+// Square to the boat can be found without the button. The oar turns about a pin on the boat, so what the
+// accelerometer feels is gravity, the swing of the oar about the pin (known from the gyro once it is known
+// where the stick sits) and the boat itself, which surges along its axis with every stroke. Across the
+// boat there is (nearly) nothing: square is the level direction in which the rest adds up to the least.
+// Where the stick sits is fitted at the same time. Once it is known it is also taken out of the
+// accelerometer before that corrects "up", which otherwise drifts away in a long outing.
 
 #include <math.h>
 #include <stdint.h>
@@ -37,6 +44,14 @@ constexpr int SHAPE_N = 1200;              // 12 s of samples at 100 Hz: the lon
 constexpr float FEATHER_MIN_DEG = 30.0f;   // a smaller turn of the blade is not feathering
 constexpr float TURN_SEARCH_S = 0.3f;      // the blade may turn this far past the catch or before the finish
 constexpr float TILT_SIDE_DEG = 1.0f;      // drive and recovery tilt must differ this much to tell the blade end
+constexpr float AUTO_TAU_S = 40.0f;        // the boat's surge is summed over about this long
+constexpr int AUTO_MIN_STROKES = 12;       // strokes summed before square is looked for
+constexpr int AUTO_STEADY = 4;             // square must come out the same this many strokes running
+constexpr float AUTO_STEADY_DEG = 2.0f;    // within this
+constexpr float AUTO_MAX_RHO_M = 2.5f;     // a stick further than this from the pin is a bad fit
+constexpr float AUTO_RHO_STEADY_M = 0.05f; // where the stick sits must hold this well from stroke to stroke
+constexpr float AUTO_GAIN = 0.3f;          // share of a new square taken per stroke once zeroed
+constexpr float G = 9.81f;
 
 struct Stroke {
     uint8_t no = 0;
@@ -78,7 +93,13 @@ public:
         float dt = dtd > 0.1 ? 0.1f : (float)dtd;
 
         float m = norm(a);
-        float wc[3] = {w[0] - bias_[0], w[1] - bias_[1], w[2] - bias_[2]};
+        // The IMU samples the rate at an instant; the step since the last sample turned at about the mean.
+        float wnow[3] = {w[0] - bias_[0], w[1] - bias_[1], w[2] - bias_[2]};
+        float pw[3];
+        for (int i = 0; i < 3; i++) pw[i] = havePrevW_ ? prevW_[i] : wnow[i];
+        float wc[3] = {0.5f * (wnow[0] + pw[0]), 0.5f * (wnow[1] + pw[1]), 0.5f * (wnow[2] + pw[2])};
+        for (int i = 0; i < 3; i++) prevW_[i] = wnow[i];
+        havePrevW_ = true;
         bool quiet = norm(wc) < 3.0f && fabsf(m - 1.0f) < 0.05f;
         stillS_ = quiet ? stillS_ + dt : 0;
         still_ = stillS_ > 0.5f;
@@ -102,10 +123,26 @@ public:
             float cr[3] = {n[1] * u_[2] - n[2] * u_[1], n[2] * u_[0] - n[0] * u_[2], n[0] * u_[1] - n[1] * u_[0]};
             for (int i = 0; i < 3; i++) u_[i] = u_[i] * cp - cr[i] * sp + n[i] * nu * (1.0f - cp);
         }
+        bool lever = rhoKnown_ && !quiet;
+        float g[3] = {a[0], a[1], a[2]};
+        if (lever) {
+            // Where the stick sits on the oar is known: take the oar's own swing out of the accelerometer.
+            // What is left is gravity and the boat, whose surge comes and goes within every stroke.
+            float wr[3], al[3], c1[3], wxr[3], c2[3];
+            for (int i = 0; i < 3; i++) {
+                wr[i] = wnow[i] * D2R;
+                al[i] = (wnow[i] - pw[i]) * D2R / dt;
+            }
+            cross(al, rho_, c1);
+            cross(wr, rho_, wxr);
+            cross(wr, wxr, c2);
+            for (int i = 0; i < 3; i++) g[i] = a[i] - (c1[i] + c2[i]) / G;
+            m = norm(g);
+        }
         if (fabsf(m - 1.0f) < 0.1f) {
             float k = dt / (quiet ? 0.3f : 3.0f);
-            float du[3] = {k * (a[0] / m - u_[0]), k * (a[1] / m - u_[1]), k * (a[2] / m - u_[2])};
-            if (shaftValid_ && !quiet) {
+            float du[3] = {k * (g[0] / m - u_[0]), k * (g[1] / m - u_[1]), k * (g[2] / m - u_[2])};
+            if (shaftValid_ && !quiet && !lever) {
                 // The swing pushes the stick along the shaft (centripetal, gone where the oar turns round)
                 // and across it (tangential, gone where the swing is steady). Each part of "up" is only
                 // pulled towards the accelerometer while its push is small; the blade dropping at the catch
@@ -144,6 +181,7 @@ public:
         }
         theta_ += yaw * dt;
         noteShape(t, su);
+        noteBoat(t, a, wnow, su, dt);
         float alpha = 1.0f - expf(-6.2831853f * RATE_FILTER_HZ * dt);
         float prevWf = wf_;
         wf_ += (yaw - wf_) * alpha;
@@ -162,7 +200,9 @@ public:
 
     // Degrees, positive towards the stern once the catch has been told from the finish.
     float angleDeg() const { return sgn_ * (theta_ - zeroOff_); }
-    bool zeroed() const { return zeroed_; }
+    bool zeroed() const { return zeroed_ || autoZeroed_; }
+    // Zeroed by the stick itself, not (yet) by hand; a zero by hand wins.
+    bool autoZeroed() const { return autoZeroed_ && !zeroed_; }
     bool still() const { return still_; }
     uint32_t strokeCount() const { return strokes_; }
     const Stroke& last() const { return last_; }
@@ -181,6 +221,155 @@ private:
     static float norm(const float* v) { return sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); }
     static float dot(const float* a, const float* b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
     static float wrap180(float d) { return d - 360.0f * floorf((d + 180.0f) / 360.0f); }
+    static void cross(const float* a, const float* b, float* out) {
+        out[0] = a[1] * b[2] - a[2] * b[1];
+        out[1] = a[2] * b[0] - a[0] * b[2];
+        out[2] = a[0] * b[1] - a[1] * b[0];
+    }
+    static float det3(const float m[3][3]) {
+        return m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+               m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+    }
+    // x with a x = b, by Cramer's rule. False when a is (nearly) singular.
+    static bool solve3(const float a[3][3], const float b[3], float x[3]) {
+        float d = det3(a);
+        float scale = fabsf(a[0][0] * a[1][1] * a[2][2]);
+        if (scale <= 0 || fabsf(d) < 1e-6f * scale) return false;
+        for (int c = 0; c < 3; c++) {
+            float m[3][3];
+            for (int r = 0; r < 3; r++)
+                for (int k = 0; k < 3; k++) m[r][k] = k == c ? b[r] : a[r][k];
+            x[c] = det3(m) / d;
+        }
+        return true;
+    }
+
+    // One sample of the boat for the auto zero. Square to the boat is a level direction n = c e1 + s e2,
+    // e1 and e2 being level axes that stay put while the oar swings (theta turns the shaft back to them).
+    // Across the boat the stick feels only the oar's swing about the pin, the stick sitting at rho:
+    // n.(f - K rho) = 0, K = [alpha]x + [w]x[w]x. That is linear in (c, s, c rho, s rho), so a running sum
+    // of v v' (8 x 8) is all that is kept.
+    void noteBoat(double t, const float a[3], const float wd[3], float su, float dt) {
+        const float D2R = 0.017453292f;
+        float w[3] = {wd[0] * D2R, wd[1] * D2R, wd[2] * D2R};
+        bool have = azHavePrev_;
+        float pw[3], pf[3];
+        for (int i = 0; i < 3; i++) {
+            pw[i] = azPw_[i];
+            pf[i] = azPf_[i];
+            azPw_[i] = w[i];
+            azPf_[i] = a[i];
+        }
+        azHavePrev_ = true;
+        bool rowing = haveCatch_ && t - prevCatchT_ < MAX_PHASE_S;
+        if (!have || !rowing || !shaftValid_ || fabsf(su) >= 0.35f) return;
+        float sh[3] = {shaft_[0] - su * u_[0], shaft_[1] - su * u_[1], shaft_[2] - su * u_[2]};
+        float n = norm(sh);
+        for (int i = 0; i < 3; i++) sh[i] /= n;
+        float tt[3];
+        cross(u_, sh, tt);
+        float c = cosf(theta_ * D2R), s = sinf(theta_ * D2R);
+        float e[2][3];
+        for (int i = 0; i < 3; i++) {
+            e[0][i] = c * sh[i] - s * tt[i];
+            e[1][i] = s * sh[i] + c * tt[i];
+        }
+        float wm[3], al[3], fm[3];
+        for (int i = 0; i < 3; i++) {
+            wm[i] = 0.5f * (w[i] + pw[i]);
+            al[i] = (w[i] - pw[i]) / dt;
+            fm[i] = 0.5f * G * (a[i] + pf[i]);
+        }
+        float ww = dot(wm, wm);
+        float v[8] = {dot(fm, e[0]), dot(fm, e[1])};
+        for (int j = 0; j < 2; j++) {
+            float q[3];
+            cross(e[j], al, q);
+            float we = dot(wm, e[j]);
+            for (int i = 0; i < 3; i++) v[2 + 3 * j + i] = -(q[i] + wm[i] * we - e[j][i] * ww);
+        }
+        float k = dt / AUTO_TAU_S;
+        for (int i = 0; i < 8; i++)
+            for (int j = i; j < 8; j++) azM_[i][j] += k * (v[i] * v[j] - azM_[i][j]);
+        azFed_ = true;
+    }
+
+    // Square to the boat in degrees of theta (modulo 180), and where the stick sits (m from the pin, in the
+    // stick's frame). For every direction the stick's place is a least squares fit; square is the direction
+    // that leaves the least. False when the sums do not tell.
+    bool solveBoat(float& best, float rho[3]) const {
+        const float D2R = 0.017453292f;
+        static const int ri[4][2] = {{0, 1}, {2, 5}, {3, 6}, {4, 7}};
+        float res[180];
+        int kmin = 0;
+        for (int k = 0; k < 180; k++) {
+            float rc[2] = {cosf(k * D2R), sinf(k * D2R)};
+            float nm[4][4];
+            for (int p = 0; p < 4; p++)
+                for (int q = p; q < 4; q++) {
+                    float acc = 0;
+                    for (int x = 0; x < 2; x++)
+                        for (int y = 0; y < 2; y++) {
+                            int i = ri[p][x], j = ri[q][y];
+                            acc += rc[x] * rc[y] * (i <= j ? azM_[i][j] : azM_[j][i]);
+                        }
+                    nm[p][q] = nm[q][p] = acc;
+                }
+            float am[3][3], b[3] = {nm[1][0], nm[2][0], nm[3][0]}, x[3];
+            for (int r = 0; r < 3; r++)
+                for (int c = 0; c < 3; c++) am[r][c] = nm[r + 1][c + 1];
+            if (!solve3(am, b, x)) return false;
+            res[k] = nm[0][0] - dot(b, x);
+            if (k == 0 || res[k] < res[kmin]) {
+                kmin = k;
+                for (int i = 0; i < 3; i++) rho[i] = -x[i];
+            }
+        }
+        float r0 = res[(kmin + 179) % 180], r1 = res[kmin], r2 = res[(kmin + 1) % 180];
+        float den = r0 - 2 * r1 + r2;
+        float off = den > 0 ? 0.5f * (r0 - r2) / den : 0.0f;
+        best = fmodf(kmin + off + 180.0f, 180.0f);
+        return true;
+    }
+
+    // After every stroke: once square comes out the same a few strokes running, it is zero, unless the
+    // stick was zeroed by hand. From then on it follows slowly. Where the stick sits is used as soon as
+    // that holds, for "up".
+    void autoZero(float cth, float fth) {
+        if (azFed_) azStrokes_++;
+        if (azStrokes_ < AUTO_MIN_STROKES) return;
+        float best, rho[3];
+        if (!solveBoat(best, rho) || norm(rho) > AUTO_MAX_RHO_M) {
+            azN_ = 0;
+            rhoN_ = 0;
+            return;
+        }
+        float d[3] = {rho[0] - rhoPrev_[0], rho[1] - rhoPrev_[1], rho[2] - rhoPrev_[2]};
+        rhoN_ = norm(d) < AUTO_RHO_STEADY_M ? rhoN_ + 1 : 0;
+        for (int i = 0; i < 3; i++) rhoPrev_[i] = rho[i];
+        if (rhoN_ >= AUTO_STEADY) {
+            for (int i = 0; i < 3; i++) rho_[i] = rho[i];
+            rhoKnown_ = true;
+        }
+
+        azHist_[azHead_] = best;
+        azHead_ = (azHead_ + 1) % AUTO_STEADY;
+        if (azN_ < AUTO_STEADY) {
+            azN_++;
+            return;
+        }
+        for (int i = 0; i < AUTO_STEADY; i++)
+            if (fabsf(wrap180(2.0f * (azHist_[i] - best)) * 0.5f) > AUTO_STEADY_DEG) return;
+        if (zeroed_) return;
+        float ref = autoZeroed_ ? zeroOff_ : 0.5f * (cth + fth);
+        float z = best + 180.0f * roundf((ref - best) / 180.0f);
+        if (autoZeroed_) {
+            zeroOff_ += AUTO_GAIN * (z - zeroOff_);
+        } else {
+            zeroOff_ = z;
+            autoZeroed_ = true;
+        }
+    }
 
     // The blade's turn and the shaft's tilt for this sample, kept for the next stroke.
     void noteShape(double t, float su) {
@@ -448,6 +637,7 @@ private:
         haveFinish_ = true;
         strokes_++;
         last_ = s;
+        autoZero(cth, fth);
 
         // Where the arc is centred drifts with the gyro bias. After a zero the first strokes set where it
         // belongs, and from then on it is pulled back there, a part of the error per stroke.
@@ -474,6 +664,8 @@ private:
     double t0_ = 0, prevT_ = 0;
     float u_[3] = {0, 0, 1};
     float bias_[3] = {0, 0, 0};
+    float prevW_[3] = {0, 0, 0};
+    bool havePrevW_ = false;
     float stillS_ = 0;
     float theta_ = 0, zeroOff_ = 0, sgn_ = 1.0f;
     float wf_ = 0, wfRate_ = 0;  // filtered swing rate and how fast it changes
@@ -518,6 +710,18 @@ private:
     bool tiltKnown_ = false;
     float tiltSgn_ = 1.0f, tiltDiff_ = 0;
     int tiltN_ = 0;
+
+    // The auto zero.
+    bool autoZeroed_ = false;
+    float azM_[8][8] = {};  // running sum of v v', upper triangle
+    bool azHavePrev_ = false, azFed_ = false;
+    float azPw_[3] = {0, 0, 0}, azPf_[3] = {0, 0, 0};
+    int azStrokes_ = 0;
+    float azHist_[AUTO_STEADY] = {};
+    int azHead_ = 0, azN_ = 0;
+    float rho_[3] = {0, 0, 0}, rhoPrev_[3] = {0, 0, 0};  // where the stick sits, m from the pin
+    int rhoN_ = 0;
+    bool rhoKnown_ = false;
 };
 
 }  // namespace oartrack
