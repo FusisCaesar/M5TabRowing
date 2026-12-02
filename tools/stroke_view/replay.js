@@ -264,18 +264,19 @@ function rpDraw() {
       ctx.moveTo(hnd[0], hnd[1]);
       ctx.lineTo(neck[0], neck[1]);
       ctx.stroke();
-      if (pose.water) {
-        ctx.fillStyle = "rgba(18, 137, 155, " + (0.18 + 0.25 * pose.depth) + ")";
+      // Seen from above a square blade is edge-on (a thin line), a feathered blade shows its face.
+      if (pose.square) {
+        ctx.lineWidth = 4.5;
         ctx.beginPath();
-        ctx.ellipse((neck[0] + tip[0]) / 2, (neck[1] + tip[1]) / 2, rig.blade * scale * 0.75, rig.blade * scale * 0.45, Math.atan2(tip[1] - neck[1], tip[0] - neck[0]), 0, Math.PI * 2);
+        ctx.moveTo(neck[0], neck[1]);
+        ctx.lineTo(tip[0], tip[1]);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.ellipse((neck[0] + tip[0]) / 2, (neck[1] + tip[1]) / 2, rig.blade * scale * 0.6, Math.max(4.5, 0.14 * scale), Math.atan2(tip[1] - neck[1], tip[0] - neck[0]), 0, Math.PI * 2);
         ctx.fill();
       }
-      ctx.lineWidth = pose.square ? Math.max(4, 0.2 * scale) : 2;
-      ctx.strokeStyle = color;
-      ctx.beginPath();
-      ctx.moveTo(neck[0], neck[1]);
-      ctx.lineTo(tip[0], tip[1]);
-      ctx.stroke();
       ctx.lineCap = "butt";
       ctx.fillStyle = "#0b3c5d";
       ctx.beginPath();
