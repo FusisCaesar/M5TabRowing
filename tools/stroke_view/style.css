@@ -941,6 +941,7 @@ body.page-guide #guide { display: block; }
 .g-source.accel { border-top-color: #1f7a4d; }
 .g-source.gyro { border-top-color: #2f6fa3; }
 .g-source.hr { border-top-color: #c4552a; }
+.g-source.oar { border-top-color: #8a6d1d; }
 .g-tag {
   display: inline-block;
   margin-bottom: 6px;
@@ -1077,6 +1078,7 @@ body.page-oars #app, body.page-oars #overview, body.page-oars #welcome, body.pag
 .oa-ref { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 13px; color: var(--muted); }
 .oa-ref[hidden] { display: none; }
 #oa-notes:empty { display: none; }
+#oa-guide { margin-top: 12px; }
 #oa-notes p { margin: 10px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
 #oa-notes p.warn { color: #9a3b17; }
 #oa-fine { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; padding: 0 4px; }

@@ -17,6 +17,7 @@ const OARS_COPY = {
     sticks: "sticks",
     strokes: "strokes",
     refLabel: "Compare with",
+    howTo: "How to read this page",
     refName: (seat, top) => "Seat " + seat + (top ? " (stroke seat)" : ""),
     charts: {
       catch: (ref) => "Catch vs seat " + ref + " (ms, + is later)",
@@ -48,6 +49,7 @@ const OARS_COPY = {
     sticks: "sensoren",
     strokes: "slagen",
     refLabel: "Vergelijk met",
+    howTo: "Zo lees je deze pagina",
     refName: (seat, top) => "Plek " + seat + (top ? " (slagroeier)" : ""),
     charts: {
       catch: (ref) => "Inpik t.o.v. plek " + ref + " (ms, + is later)",
@@ -389,6 +391,7 @@ function oaDrawHead() {
   const used = d.seats.reduce((n, s) => n + s.ok, 0);
   $("oa-sub").textContent = d.seats.length + " " + (d.seats.length === 1 ? c.stick : c.sticks) + " · " + used + " " + c.strokes;
   $("oa-ref-label").textContent = c.refLabel;
+  $("oa-guide").textContent = c.howTo;
   const sel = $("oa-ref");
   const top = Math.max(...d.seats.filter((s) => s.ok >= 5).map((s) => s.seat), 0);
   sel.innerHTML = d.seats.filter((s) => s.ok >= 5)
@@ -460,6 +463,13 @@ for (const box of document.querySelectorAll(".oa-chart")) {
   canvas.addEventListener("pointermove", (e) => oaHover(box, e));
   canvas.addEventListener("pointerleave", oaLeave);
 }
+$("oa-guide").addEventListener("click", () => {
+  ovShowPage("guide");
+  requestAnimationFrame(() => {
+    const sec = $("g-oars");
+    if (sec) sec.scrollIntoView({ block: "start" });
+  });
+});
 $("oa-ref").addEventListener("change", () => {
   if (oa.id) oarsLoad(oa.id, parseInt($("oa-ref").value, 10));
 });

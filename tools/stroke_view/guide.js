@@ -48,6 +48,12 @@ const GUIDE = {
           gives: ["Heart rate over the whole outing"],
           limit: "Needs a sensor. Without one the session simply shows no heart rate.",
         },
+        {
+          key: "oar", name: "Oar sensors",
+          measures: "The angle of each oar around its pin, from a small sensor fixed to the oar. Each sends twenty times a second.",
+          gives: ["When each seat's catch and finish were, against the other seats", "The arc and the catch and finish angle of each oar", "Drive time per oar"],
+          limit: "Only with a sensor on the oar, paired with the tablet and zeroed with the oar square. It sees the angle, not how deep the blade is or how hard it is pulled.",
+        },
       ],
     },
     cycle: {
@@ -207,6 +213,70 @@ const GUIDE = {
         },
       ],
     },
+    oars: {
+      title: "Reading the oars",
+      lead: "With a sensor on each oar, the Oars page shows what the boat sensor cannot: what every seat does, and whether the crew does it together. The sensor finds two moments in each stroke where the oar turns around: the catch, at the front, and the finish, at the back. Everything on the page comes from those two moments and the oar's angle at them.",
+      diagram: {
+        title: "What the sensor measures",
+        aria: "An oar seen from above at the catch and at the finish, with the arc between them, and the catch of three seats on a time line with the spread between the earliest and the latest.",
+        top: "From above",
+        timing: "One catch, three seats",
+        bow: "bow",
+        catch: "catch +55°",
+        finish: "finish −35°",
+        square: "0°",
+        arc: "arc 90°",
+        ref: "seat 4 (reference)",
+        seat: "seat",
+        spread: "spread 100 ms",
+        early: "← earlier",
+        late: "later →",
+        notes: [
+          ["angle", "<b>Angle</b> 0° is the oar square to the boat. Towards the bow is positive (the catch), towards the stern negative (the finish)."],
+          ["arc", "<b>Arc</b> how far the oar sweeps from catch to finish."],
+          ["offset", "<b>Offset</b> how many milliseconds a seat's catch or finish comes before (−) or after (+) the reference seat."],
+          ["spread", "<b>Spread</b> the latest seat minus the earliest, at each stroke."],
+        ],
+      },
+      cards: [
+        {
+          title: "Catch and finish against one seat",
+          see: "For each seat, how many milliseconds its catch and finish come before or after the reference seat (the stroke seat, unless you pick another). Every stroke is a dot; the line is the middle value of nine strokes.",
+          deduce: "Who is early or late, and whether that is a habit or a moment. A seat that stays 50 ms or more on the same side for minutes rows to its own timing. Together at the catch but late at the finish means that seat draws its drive out longer.",
+          cannot: "A single stroke can be a few tens of milliseconds off: every sensor keeps its own clock, matched over Bluetooth. Trust the line more than one dot. The catch here is where the oar turns, which can be a little before or after the blade is covered.",
+        },
+        {
+          title: "Crew spread",
+          see: "At each stroke, the time between the earliest and the latest seat, for the catch and for the finish.",
+          deduce: "How together the crew rows, and how that changes: at the start, as the rate goes up, or as the crew tires. Compare it between pieces and sessions.",
+          cannot: "Which seat is out. A wide spread can be one seat far off or everyone a little; the charts above it tell which. With more seats the spread is naturally wider.",
+        },
+        {
+          title: "Arc",
+          see: "The angle each oar sweeps from catch to finish, in degrees.",
+          deduce: "Stroke length per seat. Seats with the same rig should have about the same arc; one that shrinks during a piece is getting short, often from tiring.",
+          cannot: "The arc is the oar's turn around the pin, not the blade's path through the water. A different inboard or outboard changes what the same arc means.",
+        },
+        {
+          title: "Catch and finish angle",
+          see: "Where the arc lies: how far forward the oar goes at the catch, and how far past square at the finish.",
+          deduce: "Whether a seat reaches far forward and stops short at the finish, or the other way around, and how that changes over the session.",
+          cannot: "The angles count from the zero set on each sensor. An oar that was not exactly square when it was zeroed shifts all its angles, so seats can differ by 10 to 15° while their arcs match. Compare a seat with itself, or zero all sensors with care before comparing seats.",
+        },
+        {
+          title: "Drive time",
+          see: "The time from the catch to the finish of each oar, in seconds.",
+          deduce: "The rhythm. As the rate goes up, the recovery should shrink more than the drive. A seat with a longer drive than the others finishes later.",
+          cannot: "It runs between the oar's turning points, not from the blade going in to the blade coming out, so it differs a little from the blade-in-the-water time of the boat sensor.",
+        },
+        {
+          title: "Gaps and left-out strokes",
+          see: "Shaded stretches where the boat kept rowing but no sensor reported, and a count of strokes that were left out.",
+          deduce: "Which stretches to trust. A gap on every seat at once points at the tablet's Bluetooth; a gap on one seat at that sensor (battery, range, mounting). Left out are strokes that cannot be rowing: a sensor handled before the start, or not zeroed yet.",
+          cannot: "What happened in a gap. The sensors keep nothing themselves, so what the tablet did not hear is gone.",
+        },
+      ],
+    },
   },
   nl: {
     title: "Zo lees je je data",
@@ -241,6 +311,12 @@ const GUIDE = {
           measures: "Slagen per minuut, één keer per seconde, als er een verbonden is.",
           gives: ["Hartslag over de hele sessie"],
           limit: "Heeft een sensor nodig. Zonder sensor toont de sessie geen hartslag.",
+        },
+        {
+          key: "oar", name: "Roeisensoren",
+          measures: "De hoek van elke riem rond de dol, van een kleine sensor op de riem. Elke sensor zendt twintig keer per seconde.",
+          gives: ["Wanneer de inpik en uitpik van elke plek waren, tegenover de andere plekken", "De boog en de hoek bij inpik en uitpik van elke riem", "De haaltijd per riem"],
+          limit: "Alleen met een sensor op de riem, gekoppeld aan de tablet en op nul gezet met de riem haaks. Hij ziet de hoek, niet hoe diep het blad zit of hoe hard er getrokken wordt.",
         },
       ],
     },
@@ -398,6 +474,70 @@ const GUIDE = {
           see: "Je slagen gegroepeerd per tempo, met het gemiddelde van de beste slagen op elk tempo.",
           deduce: "Welk tempo de boot per slag het verst brengt en welk tempo je kunt volhouden. Roei je in harde en lichte blokken, dan zegt de pagina dat in plaats van één tempo te noemen.",
           cannot: "Een tempo met maar een paar slagen krijgt geen referentie: er zijn genoeg slagen op hetzelfde tempo nodig.",
+        },
+      ],
+    },
+    oars: {
+      title: "De riemen lezen",
+      lead: "Met een sensor op elke riem laat de pagina Riemen zien wat de bootsensor niet kan: wat elke plek doet, en of de ploeg het samen doet. De sensor vindt in elke slag twee momenten waarop de riem omkeert: de inpik, voorin, en de uitpik, achterin. Alles op de pagina komt uit die twee momenten en de hoek van de riem op dat moment.",
+      diagram: {
+        title: "Wat de sensor meet",
+        aria: "Een riem van boven bij de inpik en bij de uitpik, met de boog ertussen, en de inpik van drie plekken op een tijdlijn met de spreiding tussen de eerste en de laatste.",
+        top: "Van boven",
+        timing: "Eén inpik, drie plekken",
+        bow: "boeg",
+        catch: "inpik +55°",
+        finish: "uitpik −35°",
+        square: "0°",
+        arc: "boog 90°",
+        ref: "plek 4 (referentie)",
+        seat: "plek",
+        spread: "spreiding 100 ms",
+        early: "← eerder",
+        late: "later →",
+        notes: [
+          ["angle", "<b>Hoek</b> 0° is de riem haaks op de boot. Naar de boeg is positief (de inpik), naar de spiegel negatief (de uitpik)."],
+          ["arc", "<b>Boog</b> hoe ver de riem draait van inpik tot uitpik."],
+          ["offset", "<b>Verschil</b> hoeveel milliseconden de inpik of uitpik van een plek vóór (−) of na (+) de referentieplek komt."],
+          ["spread", "<b>Spreiding</b> de laatste plek min de eerste, bij elke slag."],
+        ],
+      },
+      cards: [
+        {
+          title: "Inpik en uitpik tegenover één plek",
+          see: "Voor elke plek hoeveel milliseconden de inpik en uitpik vóór of na de referentieplek komen (de slagroeier, tenzij je een andere kiest). Elke slag is een stip; de lijn is de middelste waarde van negen slagen.",
+          deduce: "Wie vroeg of laat is, en of dat een gewoonte is of een moment. Een plek die minutenlang 50 ms of meer aan dezelfde kant zit, roeit op een eigen timing. Samen bij de inpik maar laat bij de uitpik betekent dat die plek de haal langer maakt.",
+          cannot: "Eén slag kan enkele tientallen milliseconden afwijken: elke sensor heeft een eigen klok, gelijkgezet via Bluetooth. Vertrouw de lijn meer dan één stip. De inpik is hier waar de riem omkeert; dat kan iets voor of na het moment zijn dat het blad bedekt is.",
+        },
+        {
+          title: "Spreiding van de ploeg",
+          see: "Bij elke slag de tijd tussen de eerste en de laatste plek, voor de inpik en voor de uitpik.",
+          deduce: "Hoe samen de ploeg roeit, en hoe dat verandert: bij de start, als het tempo omhoog gaat, of als de ploeg moe wordt. Vergelijk het tussen stukken en sessies.",
+          cannot: "Welke plek eruit ligt. Een brede spreiding kan één plek ver ernaast zijn of iedereen een beetje; de grafieken erboven laten zien wie. Met meer plekken is de spreiding vanzelf breder.",
+        },
+        {
+          title: "Boog",
+          see: "De hoek die elke riem draait van inpik tot uitpik, in graden.",
+          deduce: "De slaglengte per plek. Plekken met dezelfde rigging horen ongeveer dezelfde boog te hebben; een boog die tijdens een stuk krimpt, wordt korter, vaak door vermoeidheid.",
+          cannot: "De boog is de draai van de riem rond de dol, niet de weg van het blad door het water. Een andere binnen- of buitenhefboom verandert wat dezelfde boog betekent.",
+        },
+        {
+          title: "Hoek bij inpik en uitpik",
+          see: "Waar de boog ligt: hoe ver de riem naar voren gaat bij de inpik, en hoe ver voorbij haaks bij de uitpik.",
+          deduce: "Of een plek ver naar voren reikt en kort uitpikt, of andersom, en hoe dat over de sessie verandert.",
+          cannot: "De hoeken tellen vanaf de nul die op elke sensor is gezet. Een riem die niet precies haaks stond bij het op nul zetten, verschuift al zijn hoeken, dus plekken kunnen 10 tot 15° verschillen terwijl hun bogen gelijk zijn. Vergelijk een plek met zichzelf, of zet alle sensoren zorgvuldig op nul voor je plekken vergelijkt.",
+        },
+        {
+          title: "Haaltijd",
+          see: "De tijd van inpik tot uitpik van elke riem, in seconden.",
+          deduce: "Het ritme. Als het tempo omhoog gaat, hoort de recover meer te krimpen dan de haal. Een plek met een langere haal dan de anderen pikt later uit.",
+          cannot: "Hij loopt tussen de keerpunten van de riem, niet van het blad erin tot het blad eruit, dus hij verschilt iets van de blad-in-het-water-tijd van de bootsensor.",
+        },
+        {
+          title: "Gaten en weggelaten slagen",
+          see: "Gearceerde stukken waar de boot doorroeide maar geen sensor iets doorgaf, en het aantal weggelaten slagen.",
+          deduce: "Welke stukken je kunt vertrouwen. Een gat op alle plekken tegelijk wijst naar de Bluetooth van de tablet; een gat op één plek naar die sensor (batterij, bereik, bevestiging). Weggelaten zijn slagen die geen roeien kunnen zijn: een sensor die voor de start werd vastgehouden, of nog niet op nul stond.",
+          cannot: "Wat er in een gat gebeurde. De sensoren bewaren zelf niets, dus wat de tablet niet hoorde is weg.",
         },
       ],
     },
@@ -582,6 +722,78 @@ function axesSvg(c) {
 function axesNotes(c) {
   return c.outing.axes.notes.map(([key, text]) =>
     '<li><i style="background:' + GUIDE_AXES[key] + '"></i><b>' + c.outing.axes[key] + "</b> " + text + "</li>").join("");
+}
+
+// ---- the oars ----
+
+const GUIDE_OARS = { angle: GUIDE_INK, arc: "#12899b", offset: "#c4552a", spread: "#8a6d1d" };
+
+function oarsGuideSvg(c) {
+  const g = c.oars.diagram;
+  const col = GUIDE_OARS;
+  const pin = [180, 156];
+  const at = (deg, r) => {
+    const a = deg * Math.PI / 180;
+    return [pin[0] + r * Math.sin(a), pin[1] - r * Math.cos(a)];
+  };
+  const xy = (p) => p[0].toFixed(1) + " " + p[1].toFixed(1);
+  const oar = (deg, color, width) =>
+    '<line x1="' + pin[0] + '" y1="' + pin[1] + '" x2="' + at(deg, 120)[0].toFixed(1) + '" y2="' + at(deg, 120)[1].toFixed(1) +
+    '" stroke="' + color + '" stroke-width="' + width + '" stroke-linecap="round"/>' +
+    '<line x1="' + at(deg, 96)[0].toFixed(1) + '" y1="' + at(deg, 96)[1].toFixed(1) + '" x2="' + at(deg, 122)[0].toFixed(1) + '" y2="' + at(deg, 122)[1].toFixed(1) +
+    '" stroke="' + color + '" stroke-width="9" stroke-linecap="round"/>';
+  const label = (deg, r, text, anchor, color) =>
+    '<text class="g-lab" x="' + at(deg, r)[0].toFixed(1) + '" y="' + at(deg, r)[1].toFixed(1) + '" text-anchor="' + anchor + '" fill="' + color + '">' + text + "</text>";
+
+  // The time line: one catch of three seats against the reference, 1.2 px per ms.
+  const x0 = 540;
+  const ms = (v) => x0 + v * 1.2;
+  const rows = [
+    { name: g.ref, off: 0, color: "#1f7a4d", y: 70 },
+    { name: g.seat + " 3", off: -60, color: "#c4552a", y: 104 },
+    { name: g.seat + " 1", off: 40, color: "#2f6fa3", y: 138 },
+  ];
+  const timeline = rows.map((r) =>
+    '<text class="g-small" x="356" y="' + (r.y + 4) + '">' + r.name + "</text>" +
+    '<line x1="452" y1="' + r.y + '" x2="628" y2="' + r.y + '" stroke="#d9e4ea" stroke-width="2"/>' +
+    '<line x1="' + ms(r.off) + '" y1="' + (r.y - 9) + '" x2="' + ms(r.off) + '" y2="' + (r.y + 9) + '" stroke="' + r.color + '" stroke-width="4" stroke-linecap="round"/>' +
+    (r.off ? '<text class="g-small" x="' + ms(r.off) + '" y="' + (r.y - 13) + '" text-anchor="middle" fill="' + col.offset + '">' +
+      (r.off > 0 ? "+" : "−") + Math.abs(r.off) + " ms</text>" : "")).join("");
+
+  return '<svg class="g-axes" viewBox="0 0 640 230" role="img" aria-label="' + g.aria + '">' +
+    '<text class="g-view" x="20" y="22">' + g.top + "</text>" +
+    '<path d="M30 170 C80 150 250 150 330 170 C250 190 80 190 30 170 Z" fill="#f6fafc" stroke="' + GUIDE_INK + '" stroke-width="2"/>' +
+    '<text class="g-small" x="336" y="174">' + g.bow + " →</text>" +
+    '<line x1="' + pin[0] + '" y1="' + pin[1] + '" x2="' + at(0, 124)[0] + '" y2="' + at(0, 124)[1] + '" stroke="#9fb2be" stroke-width="1.5" stroke-dasharray="5 4"/>' +
+    label(0, 132, g.square, "middle", "#5b7384") +
+    '<path d="M' + xy(at(-35, 62)) + " A62 62 0 0 1 " + xy(at(55, 62)) + '" fill="none" stroke="' + col.arc + '" stroke-width="3"/>' +
+    label(12, 44, g.arc, "middle", col.arc) +
+    oar(-35, "#7f95a3", 3) + oar(55, GUIDE_INK, 3) +
+    '<circle cx="' + pin[0] + '" cy="' + pin[1] + '" r="4" fill="' + GUIDE_INK + '"/>' +
+    label(55, 134, g.catch, "start", GUIDE_INK) +
+    label(-35, 134, g.finish, "end", "#5b7384") +
+    '<text class="g-view" x="356" y="22">' + g.timing + "</text>" +
+    '<line x1="' + x0 + '" y1="48" x2="' + x0 + '" y2="154" stroke="#9fb2be" stroke-width="1.5" stroke-dasharray="4 4"/>' +
+    timeline +
+    '<path d="M' + ms(-60) + " 164 V172 H" + ms(40) + ' V164" fill="none" stroke="' + col.spread + '" stroke-width="2"/>' +
+    '<text class="g-lab" x="' + ms(-10) + '" y="192" text-anchor="middle" fill="' + col.spread + '">' + g.spread + "</text>" +
+    '<text class="g-small" x="452" y="216">' + g.early + "</text>" +
+    '<text class="g-small" x="628" y="216" text-anchor="end">' + g.late + "</text></svg>";
+}
+
+function oarsGuideNotes(c) {
+  return c.oars.diagram.notes.map(([key, text]) => '<li><i style="background:' + GUIDE_OARS[key] + '"></i>' + text + "</li>").join("");
+}
+
+function oarsGuideCards(c) {
+  const o = c.outing;
+  const tag = CHROME[lang()].pageOars || "Oars";
+  return c.oars.cards.map((it) =>
+    '<article class="g-card g-outing">' +
+    '<div class="g-tag">' + tag + "</div><h3>" + it.title + "</h3>" +
+    '<div class="g-label">' + o.see + "</div><p>" + it.see + "</p>" +
+    '<div class="g-label good">' + o.deduce + "</div><p>" + it.deduce + "</p>" +
+    '<div class="g-label warn">' + o.cannot + "</div><p>" + it.cannot + "</p></article>").join("");
 }
 
 // ---- the real stroke ----
@@ -860,6 +1072,9 @@ function guideRender() {
     '<section class="g-sec"><h2>' + c.outing.title + "</h2><p class=\"g-lead\">" + c.outing.lead + "</p>" +
     '<div class="g-card g-boat"><div class="g-scroll">' + axesSvg(c) + "</div><div><h3>" + c.outing.axes.title + "</h3><ul>" + axesNotes(c) + "</ul></div></div>" +
     '<div class="g-grid outing">' + outingCards(c) + "</div></section>" +
+    '<section class="g-sec" id="g-oars"><h2>' + c.oars.title + "</h2><p class=\"g-lead\">" + c.oars.lead + "</p>" +
+    '<div class="g-card g-boat"><div class="g-scroll">' + oarsGuideSvg(c) + "</div><div><h3>" + c.oars.diagram.title + "</h3><ul>" + oarsGuideNotes(c) + "</ul></div></div>" +
+    '<div class="g-grid outing">' + oarsGuideCards(c) + "</div></section>" +
     "</div>";
 
   for (const el of document.querySelectorAll("#guide .g-band")) {
