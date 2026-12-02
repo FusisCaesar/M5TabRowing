@@ -27,6 +27,9 @@ is already loaded.
   including how much the boat rolls and yaws.
 - **Strokes**: every stroke on its own, with the same coaching hint the device
   gives, and your strokes compared by rate.
+- **Oars**: for a session recorded with oar sensors: how far each seat's catch and
+  finish lie from the stroke seat, how far apart the crew is, and each oar's arc,
+  drive and angles over the session, with a mark where the sticks fell silent.
 - **Compare**: tick several sessions and pick a stroke rate, and see the average
   stroke of each at that rate on top of each other, with a table of split,
   distance per stroke, drive and recovery time, catch, drive, finish and run
@@ -803,6 +806,17 @@ Seconds without a GPS fix are left out of the GPX track.
    acceleration back to zero after the drive peak (`blade_span()` in
    `tools/stroke_view.py`). Expect it to be a tenth of a second off; use it to compare
    strokes, rates, sessions and rigging, not to read the last hundredth.
+   The **Oars** tab (shown when the session has an `_oars.csv`, `tools/oars.py`) reads
+   what the sticks on the oars logged, seat by seat. Against the stroke seat (or any
+   seat you pick) it charts how early or late each seat's catch and finish are, with
+   the middle value of nine strokes as the line and every stroke as a dot, the spread
+   of the crew (latest minus earliest seat at each stroke), and each oar's arc, drive
+   time and catch and finish angle. The table gives the same as averages, with the
+   stick's signal and battery. Strokes that cannot be rowing are left out and counted:
+   an arc under 45° or over 130°, an angle beyond 120° (a stick not yet zeroed), a drive
+   outside 0.2 to 4 s, or a stroke more than 5 s outside the strokes the boat sensor
+   found. Where the boat kept rowing but no stick reported for 12 s or more (the
+   Bluetooth dropping out), the charts are shaded and a note gives the times.
    The **Compare** tab puts sessions side by side at one stroke rate. Each ticked
    session is analysed once (`/api/rates`) and its average stroke per rate is kept in
    the page, so ticking sessions on and off is instant; reading a recording again
