@@ -29,7 +29,8 @@ is already loaded.
   gives, and your strokes compared by rate.
 - **Oars**: for a session recorded with oar sensors: how far each seat's catch and
   finish lie from the stroke seat, how far apart the crew is, and each oar's arc,
-  drive and angles over the session, with a mark where the sticks fell silent.
+  drive and angles over the session, with a mark where the sticks fell silent, and a
+  replay of the oars from above and from the side.
 - **Compare**: tick several sessions and pick a stroke rate, and see the average
   stroke of each at that rate on top of each other, with a table of split,
   distance per stroke, drive and recovery time, catch, drive, finish and run
@@ -817,6 +818,13 @@ Seconds without a GPS fix are left out of the GPX track.
    outside 0.2 to 4 s, or a stroke more than 5 s outside the strokes the boat sensor
    found. Where the boat kept rowing but no stick reported for 12 s or more (the
    Bluetooth dropping out), the charts are shaded and a note gives the times.
+   Above the charts a replay draws the boat from above and from the side, playing the
+   session back stroke by stroke (slowed down, step by step, or from any point you
+   click in a chart). Each oar swings from its measured catch angle to its measured
+   finish angle at the measured times; the blade's depth and height and the rowers'
+   slide are drawn, not measured. *Line up arcs* puts every seat's arc around the
+   same middle, since each stick's zero differs, and the rig can be set to sweep
+   (stroke seat on port or starboard) or sculling.
    The **Compare** tab puts sessions side by side at one stroke rate. Each ticked
    session is analysed once (`/api/rates`) and its average stroke per rate is kept in
    the page, so ticking sessions on and off is instant; reading a recording again

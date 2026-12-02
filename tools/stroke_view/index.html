@@ -190,6 +190,28 @@
     </div>
   </section>
   <section id="oars" aria-label="Oars">
+    <div class="oa-col">
+    <div class="oa-replay card" id="oa-replay">
+      <div class="rp-bar">
+        <button id="rp-prev" type="button" class="quiet rp-btn" aria-label="Previous stroke">&#9198;</button>
+        <button id="rp-play" type="button" class="rp-btn" aria-label="Play">&#9654;</button>
+        <button id="rp-next" type="button" class="quiet rp-btn" aria-label="Next stroke">&#9197;</button>
+        <select id="rp-speed" aria-label="Speed">
+          <option value="0.1">0.1×</option>
+          <option value="0.25">0.25×</option>
+          <option value="0.5" selected>0.5×</option>
+          <option value="1">1×</option>
+          <option value="2">2×</option>
+          <option value="4">4×</option>
+        </select>
+        <input id="rp-time" type="range" min="0" max="1" step="0.05" value="0" aria-label="Time">
+        <span id="rp-clock"></span>
+        <label class="switch rp-switch"><span id="rp-centre-l"></span><input id="rp-centre" type="checkbox" role="switch" checked></label>
+        <select id="rp-rig" aria-label="Rig"></select>
+      </div>
+      <canvas id="rp-canvas" role="img"></canvas>
+      <p id="rp-note"></p>
+    </div>
     <div class="oa-main card">
       <div id="oa-charts">
         <div class="oa-chart" data-key="catch"><canvas></canvas></div>
@@ -200,6 +222,7 @@
         <div class="oa-chart" data-key="catchdeg"><canvas></canvas></div>
         <div class="oa-chart" data-key="finishdeg"><canvas></canvas></div>
       </div>
+    </div>
     </div>
     <div class="oa-side">
       <div class="card oa-head">
@@ -312,6 +335,7 @@
   <script src="app.js"></script>
   <script src="overview.js"></script>
   <script src="oars.js"></script>
+  <script src="replay.js"></script>
   <script src="guide.js"></script>
   <script src="compare.js"></script>
   <script src="disk.js"></script>

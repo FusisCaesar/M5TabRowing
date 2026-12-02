@@ -62,6 +62,7 @@ STATIC = {
     "/tab5.js": ("tab5.js", "text/javascript; charset=utf-8"),
     "/overview.js": ("overview.js", "text/javascript; charset=utf-8"),
     "/oars.js": ("oars.js", "text/javascript; charset=utf-8"),
+    "/replay.js": ("replay.js", "text/javascript; charset=utf-8"),
     "/guide.js": ("guide.js", "text/javascript; charset=utf-8"),
     "/compare.js": ("compare.js", "text/javascript; charset=utf-8"),
     "/disk.js": ("disk.js", "text/javascript; charset=utf-8"),
