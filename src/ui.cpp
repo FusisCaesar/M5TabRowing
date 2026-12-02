@@ -31,6 +31,7 @@
 #include "sessions_ui.h"
 #include "settings.h"
 #include "stroke_anatomy.h"
+#include "sysinfo.h"
 #include "targets.h"
 #include "track.h"
 
@@ -1276,7 +1277,7 @@ void drawPlot(const metrics::View& v) {
 
 // ---- settings screen -------------------------------------------------------
 
-enum SettingRow { S_AUTO, S_K, S_FLOOR, S_RAW, S_FUSION, S_RATIO, S_CAM_MIRROR, S_THEME, S_FLIP, S_BRIGHT, S_HR, S_GPS, S_REMOTE, S_OARS, S_LANG, S_COUNT };
+enum SettingRow { S_AUTO, S_K, S_FLOOR, S_RAW, S_FUSION, S_RATIO, S_CAM_MIRROR, S_THEME, S_FLIP, S_BRIGHT, S_HR, S_GPS, S_REMOTE, S_OARS, S_LANG, S_RESTART, S_POWEROFF, S_COUNT };
 constexpr int SET_TAB_H = 72, SET_ROW_H = 90, SET_ROWS = 5;
 constexpr int SET_ICON = 74, SET_PLUS_X = W - 20 - SET_ICON, SET_MINUS_X = SET_PLUS_X - 16 - SET_ICON;
 constexpr int SET_SWITCH_W = 130, SET_SWITCH_H = 60, SET_TEXT_BTN_W = 190;
@@ -1292,7 +1293,7 @@ constexpr SettingsTab SET_TABS[] = {
     {"DISPLAY", {{S_THEME, S_BRIGHT}, {S_FLIP, S_CAM_MIRROR}, {S_LANG, -1}, {S_REMOTE, -1}, {-1, -1}}},
     {"SENSORS", {{S_HR, -1}, {S_FUSION, -1}, {S_RAW, -1}, {S_GPS, -1}, {S_OARS, -1}}},
     {"WIFI", {{-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}}},
-    {"SYSTEM", {{-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}}},
+    {"SYSTEM", {{S_RESTART, S_POWEROFF}, {-1, -1}, {-1, -1}, {-1, -1}, {-1, -1}}},
 };
 constexpr int SET_TAB_COUNT = sizeof(SET_TABS) / sizeof(SET_TABS[0]);
 constexpr int TAB_WIFI = 3, TAB_SYSTEM = 4;
@@ -1314,6 +1315,13 @@ int wifiMaxScroll() {
 }
 
 bool isNumeric(int row) { return row == S_K || row == S_FLOOR || row == S_RATIO || row == S_BRIGHT; }
+
+// Restart and Power off act on a second tap: the first one turns the button red for a few seconds.
+constexpr uint32_t POWER_CONFIRM_MS = 4000;
+int powerArmedRow = -1;
+uint32_t powerArmedUntil = 0;
+bool isPowerRow(int row) { return row == S_RESTART || row == S_POWEROFF; }
+bool powerArmed(int row) { return powerArmedRow == row && (int32_t)(millis() - powerArmedUntil) < 0; }
 
 // On/off rows whose button shows the state itself (lit when on).
 int switchState(int row) {
@@ -1350,6 +1358,8 @@ void settingText(int row, char* label, size_t ln, char* value, size_t vn) {
         case S_FLIP: snprintf(label, ln, "Rotate screen 180"); snprintf(value, vn, "%s", s.flip ? "ON" : "OFF"); break;
         case S_BRIGHT: snprintf(label, ln, "Brightness"); snprintf(value, vn, "%d%%", s.brightness * 100 / 255); break;
         case S_LANG: snprintf(label, ln, "Language"); snprintf(value, vn, "%s", i18n::tr(i18n::LangName)); break;
+        case S_RESTART: snprintf(label, ln, "Restart"); value[0] = 0; break;
+        case S_POWEROFF: snprintf(label, ln, "Power off"); value[0] = 0; break;
         case S_HR:
             snprintf(label, ln, "Heart rate sensor (Bluetooth)");
             if (hr::pairing()) snprintf(value, vn, "SCAN...");
@@ -1387,6 +1397,7 @@ void settingText(int row, char* label, size_t ln, char* value, size_t vn) {
 const char* settingButton(int row) {
     if (row == S_GPS || row == S_OARS) return "OPEN";
     if (row == S_LANG) return "CHANGE";
+    if (isPowerRow(row)) return powerArmed(row) ? "CONFIRM" : row == S_RESTART ? "RESTART" : "POWER OFF";
     if (row == S_HR) {
         if (hr::pairing()) return "...";
         return hr::hasSaved() ? "FORGET" : "PAIR";
@@ -1445,13 +1456,16 @@ void drawSettingCell(M5Canvas& c, int r, int x0, int cw) {
         bool day = settings::get().dayTheme;
         c.drawString(day ? "Day" : "Night", plusX - 24, mid);
         iconButton(plusX, day ? icons::Icon::Sun : icons::Icon::Moon);
-    } else if (r == S_HR || r == S_GPS || r == S_REMOTE || r == S_OARS || r == S_LANG) {
+    } else if (r == S_HR || r == S_GPS || r == S_REMOTE || r == S_OARS || r == S_LANG || isPowerRow(r)) {
         int bx = right - SET_TEXT_BTN_W;
+        bool armed = isPowerRow(r) && powerArmed(r);
         c.drawString(value, bx - 24, mid);
-        c.fillSmoothRoundRect(bx, by, SET_TEXT_BTN_W, SET_ICON, 16, th->btn);
+        c.fillSmoothRoundRect(bx, by, SET_TEXT_BTN_W, SET_ICON, 16, armed ? th->warn : th->btn);
         c.setTextDatum(middle_center);
-        c.setTextColor(th->btnText);
-        c.drawString(settingButton(r), bx + SET_TEXT_BTN_W / 2, mid);
+        c.setTextColor(armed ? th->bg : th->btnText);
+        const char* btn = settingButton(r);
+        if (c.textWidth(btn) > SET_TEXT_BTN_W - 20) c.setFont(&fonts::FreeSansBold12pt7b);
+        c.drawString(btn, bx + SET_TEXT_BTN_W / 2, mid);
     } else {
         icons::drawSwitch(c, right - SET_SWITCH_W, (SET_ROW_H - SET_SWITCH_H) / 2, SET_SWITCH_W, SET_SWITCH_H,
                           switchState(r) == 1, th->accent, th->btn, th->bg);
@@ -1667,20 +1681,72 @@ void drawSettings() {
         drawSettingRow(i, SET_TABS[settingsTab].rows[i][0], SET_TABS[settingsTab].rows[i][1]);
 
     if (settingsTab != TAB_SYSTEM) return;
-    // System information, one line per row below the tab bar (rowCache slots 11..13).
+    // System information, one line per row under the Restart / Power off row (rowCache slots 8..13).
+    sysinfo::Info si = sysinfo::get();
+    int y = BAR_H + SET_TAB_H + SET_ROW_H;
+
+    char cpu[64];
+    uint16_t cpuColor = th->fg;
+    if (si.cpuPct[0] < 0) {
+        snprintf(cpu, sizeof(cpu), "measuring...");
+    } else {
+        snprintf(cpu, sizeof(cpu), "core 0  %.0f%%     core 1  %.0f%%     %d MHz", si.cpuPct[0], si.cpuPct[1],
+                 si.cpuMhz);
+        if (fmaxf(si.cpuPct[0], si.cpuPct[1]) >= 90) cpuColor = th->caution;
+    }
+    drawRow(8, y, "CPU load", cpu, cpuColor, true);
+
+    char ram[96];
+    snprintf(ram, sizeof(ram), "%lu KB free     largest %lu KB     lowest %lu KB", (unsigned long)(si.heapFree / 1024),
+             (unsigned long)(si.heapLargest / 1024), (unsigned long)(si.heapLowest / 1024));
+    drawRow(9, y + ROW_H, "Internal RAM", ram, th->fg, true);
+
+    char psram[48];
+    snprintf(psram, sizeof(psram), "%.1f of %.1f MB free", si.psramFree / 1048576.0f, si.psramTotal / 1048576.0f);
+    drawRow(10, y + 2 * ROW_H, "PSRAM", psram, th->fg, true);
+
+    bool sd = logger::sdReady();
+    drawRow(11, y + 3 * ROW_H, "SD card", sd ? "OK" : "not found", sd ? th->ok : th->warn, true);
     char drops[16];
     snprintf(drops, sizeof(drops), "%lu", (unsigned long)logger::dropped());
-    int y = BAR_H + SET_TAB_H + 8;
-    bool sd = logger::sdReady();
-    drawRow(11, y, "SD card", sd ? "OK" : "not found", sd ? th->ok : th->warn, true);
-    drawRow(12, y + ROW_H, "Log drops", drops, th->fg, true);
-    drawRow(13, y + 2 * ROW_H, "Build",
+    drawRow(12, y + 4 * ROW_H, "Log drops", drops, th->fg, true);
+
+    char build[64], up[24];
+    uint32_t h = si.uptimeS / 3600, m = si.uptimeS / 60 % 60;
+    if (h) snprintf(up, sizeof(up), "%lu h %02lu min", (unsigned long)h, (unsigned long)m);
+    else snprintf(up, sizeof(up), "%lu min %02lu s", (unsigned long)m, (unsigned long)(si.uptimeS % 60));
+    snprintf(build, sizeof(build),
 #if SIM_MODE
-            "SIMULATION",
+             "SIMULATION     up %s",
 #else
-            "hardware",
+             "hardware     up %s",
 #endif
-            th->fg, true);
+             up);
+    drawRow(13, y + 5 * ROW_H, "Build", build, th->fg, true);
+}
+
+// A full-screen note, then the device goes down. A running session is stopped first and its files closed on the
+// card, so nothing recorded so far is lost.
+void shutdownDevice(bool powerOff) {
+    if (metrics::view().state == metrics::State::Running) metrics::stop();
+    bool saved = logger::flushAll(3000);
+    if (!saved) Serial.println("[system] the log was not flushed in time");
+
+    M5.Display.fillScreen(th->bg);
+    M5.Display.setFont(&fonts::FreeSansBold24pt7b);
+    M5.Display.setTextSize(1);
+    M5.Display.setTextDatum(middle_center);
+    M5.Display.setTextColor(th->fg, th->bg);
+    M5.Display.drawString(powerOff ? "Powering off..." : "Restarting...", W / 2, H / 2);
+    Serial.printf("[system] %s\n", powerOff ? "power off" : "restart");
+    Serial.flush();
+    delay(600);
+
+    if (!powerOff) ESP.restart();
+    // Sleeps the display, pulses the power-off line, and falls back to deep sleep when something else (USB) is still
+    // supplying power. The I2C lock is taken for good: nothing else may use the bus meanwhile.
+    board::I2CLock lock;
+    M5.Power.powerOff();
 }
 
 void applySettings(bool full);
@@ -1697,6 +1763,7 @@ void onSettingsTap(int x, int y) {
         int tab = min(SET_TAB_COUNT - 1, x / (W / SET_TAB_COUNT));
         if (tab != settingsTab) {
             if (settingsTab == TAB_WIFI) leaveWifiTab();
+            powerArmedRow = -1;
             settingsTab = tab;
             if (settingsTab == TAB_WIFI) enterWifiTab();
             M5.Display.fillRect(0, BAR_H, W, BTN_Y - BAR_H, th->bg);
@@ -1760,6 +1827,17 @@ void onSettingsTap(int x, int y) {
             return;
         case S_LANG:
             if (toggle) cycleLang();  // saves and redraws itself
+            return;
+        case S_RESTART:
+        case S_POWEROFF:
+            if (!toggle) return;
+            if (powerArmed(row)) {
+                powerArmedRow = -1;
+                shutdownDevice(row == S_POWEROFF);
+            } else {
+                powerArmedRow = row;
+                powerArmedUntil = millis() + POWER_CONFIRM_MS;
+            }
             return;
         case S_GPS:
             openGps();

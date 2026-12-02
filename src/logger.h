@@ -31,6 +31,10 @@ bool rawActive();
 void write(Stream s, const char* line);
 uint32_t dropped();
 
+// Waits until everything queued so far, including the end of a session, is written and flushed to the card.
+// Call it before a restart or power off. False if the logger did not finish within timeoutMs.
+bool flushAll(uint32_t timeoutMs);
+
 // Lists the session files with sizes and their first `headLines` lines, plus any maps in /map.
 void listFiles(Print& out, int headLines);
 

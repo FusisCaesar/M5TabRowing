@@ -15,6 +15,7 @@
 #include "rtclock.h"
 #include "segments.h"
 #include "settings.h"
+#include "sysinfo.h"
 #include "targets.h"
 #include "track.h"
 #include "ui.h"
@@ -200,6 +201,7 @@ void loop() {
     rtclock::update();
     metrics::update();
     oars::update();
+    sysinfo::update();
     ui::loop();
     printStatus();
     serialCommands();
