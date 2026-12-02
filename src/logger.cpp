@@ -18,7 +18,7 @@ constexpr int QUEUE_LEN = 256;
 constexpr int MAX_LINE_LEN = 240;
 constexpr uint32_t FLUSH_MS = 2000;
 
-enum class Kind : uint8_t { Line, Start, End };
+enum class Kind : uint8_t { Line, Start, End, Sync };
 
 struct Msg {
     Kind kind;
@@ -48,6 +48,7 @@ std::atomic<bool> open{false};
 std::atomic<bool> rawOn{false};
 std::atomic<int> session{-1};
 std::atomic<uint32_t> drops{0};
+std::atomic<uint32_t> syncAsked{0}, syncDone{0};
 int nextSession = 1;
 char pendingLabel[25] = "";
 
@@ -110,6 +111,11 @@ void task(void*) {
                     closeAll();
                     current = -1;
                     label[0] = '\0';
+                    break;
+                case Kind::Sync:
+                    for (auto& f : files)
+                        if (f) f.flush();
+                    syncDone++;
                     break;
                 case Kind::Line: {
                     if (current < 0) break;
@@ -221,6 +227,19 @@ void write(Stream s, const char* line) {
 }
 
 uint32_t dropped() { return drops; }
+
+bool flushAll(uint32_t timeoutMs) {
+    if (!queue || !sdOk) return true;
+    Msg m{};
+    m.kind = Kind::Sync;
+    uint32_t want = ++syncAsked;
+    // The queue is first in, first out: everything written before this call, and the end of the session, is
+    // handled before the task gets to this message.
+    if (xQueueSend(queue, &m, pdMS_TO_TICKS(timeoutMs)) != pdTRUE) return false;
+    for (uint32_t t0 = millis(); (int32_t)(syncDone.load() - want) < 0; vTaskDelay(pdMS_TO_TICKS(5)))
+        if (millis() - t0 > timeoutMs) return false;
+    return true;
+}
 
 bool formatCard(Print& out) {
     if (!sdOk || open) {

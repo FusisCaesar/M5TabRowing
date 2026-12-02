@@ -617,8 +617,22 @@ open.
 
 **SYSTEM**
 
-Shows whether the SD card is present, how many log lines were dropped, and the
-build: `hardware` or `SIMULATION`.
+**RESTART** and **POWER OFF** sit on the top row. Tap one and it turns red and reads
+**CONFIRM** for four seconds; tap it again to go ahead. A running session is stopped
+and its files are closed on the card first, so the recording so far is kept. Power off
+sends the board's power-off pulse. If USB-C power is plugged in, the board may keep its
+supply; it then goes to deep sleep with the screen dark and wakes on a reset.
+
+Below that, one line each for:
+
+- **CPU load**: how busy each of the two cores was over the last second, and the clock.
+  Core 0 runs the IMU, GPS and logger tasks; the screen and the main loop run on core 1.
+- **Internal RAM**: free now, the largest block that can still be allocated (a low value
+  next to plenty of free memory means the heap is fragmented), and the lowest free amount
+  since the tablet started. Bluetooth and every task live here.
+- **PSRAM**: free of total. Screen buffers, maps and tracks.
+- **SD card** present or not, how many log lines were dropped, and the build
+  (`hardware` or `SIMULATION`) with the time since the tablet started.
 
 ![Settings screen](shots/settings.png)
 
