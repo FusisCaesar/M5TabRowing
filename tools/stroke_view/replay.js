@@ -47,7 +47,11 @@ const RP_RIG = {
 };
 const RP_MAX_RECOVERY_S = 4.0;  // a longer wait after the finish is a pause, not a recovery
 const RP_ENTRY_S = 0.08;        // how long the blade takes to go in and come out, in the drawing
-const RP_SLIDE_M = 0.35;        // how far the rower is drawn moving on the slide
+// The rower sits on the bow side of the pin, facing the stern: hips just past the pin at
+// the catch, RP_SLIDE_M further towards the bow at the finish.
+const RP_HIPS_M = 0.1;
+const RP_SLIDE_M = 0.6;
+const rpHips = (x, slide) => x + RP_HIPS_M + (1 - slide) * RP_SLIDE_M;
 const RP_SKIP_S = 3.0;          // pauses longer than this are skipped while playing
 const RP_CHART_MS = 200;        // the charts' replay marker is redrawn this often while playing
 
@@ -278,18 +282,17 @@ function rpDraw() {
       ctx.arc(X(px), cy + py * scale, 2.2, 0, Math.PI * 2);
       ctx.fill();
     }
-    // the rower, moving on the slide: towards the stern at the catch
     const slide = has ? pose.slide : 0.5;
     ctx.fillStyle = color;
     ctx.beginPath();
-    ctx.arc(X(x - 0.25 - slide * RP_SLIDE_M), cy, Math.max(3.5, 0.17 * scale), 0, Math.PI * 2);
+    ctx.arc(X(rpHips(x, slide)), cy, Math.max(3.5, 0.17 * scale), 0, Math.PI * 2);
     ctx.fill();
     ctx.globalAlpha = 1;
     ctx.font = "650 11px " + FONT;
     ctx.fillStyle = has ? "#0b3c5d" : "#9fb2be";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(String(seat), X(x + 0.35), cy);
+    ctx.fillText(String(seat), X(x + RP_HIPS_M - RP_SPACING / 2 + RP_SLIDE_M / 2), cy);
 
     // This stroke's catch against the reference seat, next to the blade while it is in the water.
     if (has && pose.water && pose.i >= 0) {
@@ -342,9 +345,9 @@ function rpDraw() {
     const color = s && s.t.length ? oaColor(seat) : "#bccbd4";
     ctx.globalAlpha = !pose || pose.idle ? 0.35 : 1;
     const slide = pose ? pose.slide : 0.5;
-    const bx = x - 0.25 - slide * RP_SLIDE_M;
+    const bx = rpHips(x, slide);
     // The rower faces the stern: leaning forward (towards the stern) at the catch, back at the finish.
-    const lean = 0.18 - slide * 0.4;
+    const lean = 0.15 - slide * 0.5;
     const shoulder = [X(bx + lean), Y(0.78)];
     ctx.strokeStyle = color;
     ctx.lineWidth = 2.5;
