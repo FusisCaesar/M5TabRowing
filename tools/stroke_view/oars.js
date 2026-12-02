@@ -291,6 +291,18 @@ function oaDrawChart(box, key, first) {
     ctx.stroke();
   }
 
+  const replayT = window.oarsReplayTime ? oarsReplayTime() : null;
+  if (replayT != null) {
+    const x = Math.round(xOf(replayT)) + 0.5;
+    ctx.strokeStyle = "#12899b";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x, top);
+    ctx.lineTo(x, top + ph);
+    ctx.stroke();
+    ctx.lineWidth = 1;
+  }
+
   if (oa.cursor != null) {
     const x = Math.round(xOf(oa.cursor)) + 0.5;
     ctx.strokeStyle = "#0b3c5d";
@@ -416,6 +428,7 @@ function oaRender() {
   oaDrawStats();
   oaDrawSeats();
   oaDrawCharts();
+  if (window.oarsReplayDraw) oarsReplayDraw();
 }
 
 function oarsShow() {
@@ -440,6 +453,7 @@ async function oarsLoad(id, ref) {
   oa.data = d;
   oa.id = id;
   oa.cursor = null;
+  if (window.oarsReplayReset) oarsReplayReset();
   if (window.ovTabs) ovTabs();
   if (document.body.classList.contains("page-oars")) oaRender();
 }
