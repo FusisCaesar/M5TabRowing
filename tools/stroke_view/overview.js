@@ -112,6 +112,7 @@ function ovTabs() {
   $("page-start").hidden = any;
   $("page-overview").hidden = !(any && ov.data);
   $("page-strokes").hidden = !any;
+  $("page-oars").hidden = !(any && window.oarsAvailable && oarsAvailable());
   $("page-compare").hidden = !any;
   const shown = [...document.querySelectorAll("#pages button")].filter((b) => !b.hidden);
   shown.forEach((b, i) => {
@@ -119,7 +120,7 @@ function ovTabs() {
     b.classList.toggle("last", i === shown.length - 1);
   });
   const now = ov.page === "guide" ? "guide" : any ? ov.page : "start";
-  for (const key of ["start", "overview", "strokes", "compare"]) {
+  for (const key of ["start", "overview", "strokes", "oars", "compare"]) {
     $("page-" + key).setAttribute("aria-selected", key === now);
   }
   $("help-btn").setAttribute("aria-pressed", now === "guide");
@@ -133,11 +134,14 @@ function ovShowPage(page) {
   document.body.classList.toggle("page-strokes", page === "strokes");
   document.body.classList.toggle("page-guide", page === "guide");
   document.body.classList.toggle("page-compare", page === "compare");
+  document.body.classList.toggle("page-oars", page === "oars");
   ovTabs();
   if (page === "guide") {
     if (window.guideShow) guideShow();
   } else if (page === "compare") {
     if (typeof cmpShow === "function") cmpShow();
+  } else if (page === "oars") {
+    if (window.oarsShow) oarsShow();
   } else if (page === "overview") {
     requestAnimationFrame(() => {
       if (ov.map) {
@@ -580,12 +584,12 @@ async function overviewLoad(id) {
   if (!d || !d.has_seconds) {
     ov.data = null;
     $("overview").hidden = true;
-    ovShowPage(["guide", "compare"].includes(ov.page) ? ov.page : "strokes");
+    ovShowPage(["guide", "compare"].includes(ov.page) || (ov.page === "oars" && window.oarsAvailable && oarsAvailable()) ? ov.page : "strokes");
     return;
   }
   $("overview").hidden = false;
   ovRender(d);
-  ovShowPage(ov.page || "strokes");
+  ovShowPage(ov.page === "oars" && !(window.oarsAvailable && oarsAvailable()) ? "strokes" : ov.page || "strokes");
   ovLoadMotion(id, mine);
 }
 
@@ -596,6 +600,7 @@ for (const box of document.querySelectorAll(".ov-chart")) {
 }
 $("page-overview").addEventListener("click", () => ovShowPage("overview"));
 $("page-strokes").addEventListener("click", () => ovShowPage("strokes"));
+$("page-oars").addEventListener("click", () => ovShowPage("oars"));
 $("page-start").addEventListener("click", () => ovShowPage("strokes"));
 $("help-btn").addEventListener("click", () => {
   const back = ov.before && ov.before !== "start" ? ov.before : "strokes";

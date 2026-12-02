@@ -288,7 +288,7 @@ const CHROME = {
     normalize: "Same stroke length",
     normalizeTip: "Stretch every rate to the same stroke length, so the shapes can be compared on top of each other",
     openFiles: "Open files",
-    openFilesTip: "Choose the _imu.csv of a session, with its _seconds.csv, _laps.csv and _info.csv for the map and heart rate",
+    openFilesTip: "Choose the _imu.csv of a session, with its _seconds.csv, _laps.csv and _info.csv for the map and heart rate, and the _oars.csv for the oar sensors",
     fromTab5: "Read from Tab5",
     fromTab5Tip: "Read a recording from the tablet over USB. Chrome or Edge.",
     welcomeTitle: "Read your rowing, stroke by stroke",
@@ -334,7 +334,7 @@ const CHROME = {
     normalize: "Zelfde slaglengte",
     normalizeTip: "Rek elk tempo uit tot dezelfde slaglengte, zodat de vormen over elkaar te vergelijken zijn",
     openFiles: "Bestanden openen",
-    openFilesTip: "Kies de _imu.csv van een sessie, met de _seconds.csv, _laps.csv en _info.csv voor de kaart en hartslag",
+    openFilesTip: "Kies de _imu.csv van een sessie, met de _seconds.csv, _laps.csv en _info.csv voor de kaart en hartslag, en de _oars.csv voor de roeisensoren",
     fromTab5: "Lees van Tab5",
     fromTab5Tip: "Lees een opname via USB van de tablet. Chrome of Edge.",
     welcomeTitle: "Bekijk je roeien, slag voor slag",
@@ -625,6 +625,8 @@ async function loadSession(id) {
   renderList();
   state.blurb = sessionBlurb(data, state.rows.length);
   setStatus(state.blurb);
+  if (window.oarsLoad) await oarsLoad(data.id);
+  if (mine !== state.token) return;
   if (window.overviewLoad) await overviewLoad(data.id);
   if (mine !== state.token) return;
   $("app").hidden = false;

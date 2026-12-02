@@ -37,6 +37,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import anatomy
+import oars
 import overview
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -60,6 +61,7 @@ STATIC = {
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/tab5.js": ("tab5.js", "text/javascript; charset=utf-8"),
     "/overview.js": ("overview.js", "text/javascript; charset=utf-8"),
+    "/oars.js": ("oars.js", "text/javascript; charset=utf-8"),
     "/guide.js": ("guide.js", "text/javascript; charset=utf-8"),
     "/compare.js": ("compare.js", "text/javascript; charset=utf-8"),
     "/disk.js": ("disk.js", "text/javascript; charset=utf-8"),
@@ -74,7 +76,10 @@ STATIC = {
     "/vendor/leaflet.js": ("vendor/leaflet.js", "text/javascript; charset=utf-8"),
     "/vendor/leaflet.css": ("vendor/leaflet.css", "text/css; charset=utf-8"),
 }
-UPLOAD_SUFFIXES = ("_imu.csv", "_info.csv", "_seconds.csv", "_laps.csv", "_strokes.csv")
+OARS_SUFFIX = "_oars.csv"
+# The files the analysis of a recording is made from. The oar log is not one of them: it is read on its own.
+ANALYSIS_SUFFIXES = ("_imu.csv", "_info.csv", "_seconds.csv", "_laps.csv", "_strokes.csv")
+UPLOAD_SUFFIXES = ANALYSIS_SUFFIXES + (OARS_SUFFIX,)
 # A name you gave a stored session. It lives beside the recording, so it is kept with it and goes with it.
 NAME_SUFFIX = "_name.txt"
 NAME_MAX = 60
@@ -554,7 +559,7 @@ def _source_signature(imu_path):
     """The recording's files as they are now: any change to one of them makes the saved analysis stale."""
     base = imu_path[: -len("_imu.csv")] if imu_path.endswith("_imu.csv") else imu_path
     parts = [os.path.abspath(imu_path)]
-    for suffix in UPLOAD_SUFFIXES:
+    for suffix in ANALYSIS_SUFFIXES:
         try:
             info = os.stat(base + suffix)
             parts.append((suffix, info.st_size, info.st_mtime_ns))
@@ -651,7 +656,7 @@ class AuthRequired(Exception):
 
 # Every call that reads one recording. do_GET checks the right to open it before any of them runs.
 SESSION_API = {"/api/session", "/api/stroke", "/api/rates", "/api/overview", "/api/motion", "/api/export",
-               "/api/trace"}
+               "/api/trace", "/api/oars"}
 
 
 def auth_wanted():
@@ -1618,6 +1623,16 @@ def session_overview(sid):
     return data
 
 
+def session_oars(sid, ref=None):
+    """What the oar sticks logged in this session, seat by seat. {"has_oars": false} without an oars file."""
+    imu = _imu_file(sid)
+    if imu is None:
+        raise FileNotFoundError(sid)
+    data = oars.build(imu, ref)
+    data["id"] = sid
+    return data
+
+
 _load_lock = threading.Lock()
 # How many analysed sessions stay in memory. A small hosted server has 512 MB in all.
 _cache_max = 100
@@ -1944,6 +1959,9 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(200, rate_report(get_session(sid), crew, lang))
             elif url.path == "/api/overview":
                 self._json(200, session_overview(q.get("id", [""])[0]))
+            elif url.path == "/api/oars":
+                raw_ref = q.get("ref", [""])[0]
+                self._json(200, session_oars(q.get("id", [""])[0], int(raw_ref) if raw_ref.isdigit() else None))
             elif url.path == "/api/guide":
                 self._json(200, guide_example())
             elif url.path == "/api/motion":
