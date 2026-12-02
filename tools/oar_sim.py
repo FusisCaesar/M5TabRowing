@@ -33,6 +33,14 @@ SHAPE_N = 1200
 FEATHER_MIN_DEG = 30.0
 TURN_SEARCH_S = 0.3
 TILT_SIDE_DEG = 1.0
+AUTO_TAU_S = 40.0
+AUTO_MIN_STROKES = 12
+AUTO_STEADY = 4
+AUTO_STEADY_DEG = 2.0
+AUTO_MAX_RHO_M = 2.5
+AUTO_RHO_STEADY_M = 0.05
+AUTO_GAIN = 0.3
+G = 9.81
 NAN = float("nan")
 
 
@@ -63,6 +71,26 @@ def _wrap180(d):
     return d - 360.0 * math.floor((d + 180.0) / 360.0)
 
 
+def _cross(a, b):
+    return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+
+
+def _solve3(a, b):
+    """x with a x = b for a 3x3 a, by Cramer's rule. None when a is (nearly) singular."""
+    def det(m):
+        return (m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+                + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]))
+    d = det(a)
+    scale = abs(a[0][0] * a[1][1] * a[2][2])
+    if scale <= 0 or abs(d) < 1e-6 * scale:
+        return None
+    x = [0.0, 0.0, 0.0]
+    for c in range(3):
+        m = [[b[r] if k == c else a[r][k] for k in range(3)] for r in range(3)]
+        x[c] = det(m) / d
+    return x
+
+
 class Tracker:
     def __init__(self):
         self.started = False
@@ -73,6 +101,8 @@ class Tracker:
         self.prev_t = 0.0
         self.u = [0.0, 0.0, 1.0]
         self.bias = [0.0, 0.0, 0.0]
+        self.prev_w = [0.0, 0.0, 0.0]
+        self.have_prev_w = False
         self.still_s = 0.0
         self.theta = 0.0
         self.zero_off = 0.0
@@ -130,6 +160,22 @@ class Tracker:
         self.tilt_diff = 0.0
         self.tilt_n = 0
 
+        self.auto_zeroed = False
+        self.az_m = [[0.0] * 8 for _ in range(8)]
+        self.az_have_prev = False
+        self.az_pw = [0.0, 0.0, 0.0]
+        self.az_pf = [0.0, 0.0, 0.0]
+        self.az_fed = False
+        self.az_strokes = 0
+        self.az_deg = NAN
+        self.az_hist = [0.0] * AUTO_STEADY
+        self.az_head = 0
+        self.az_n = 0
+        self.rho = [0.0, 0.0, 0.0]
+        self.rho_prev = [0.0, 0.0, 0.0]
+        self.rho_n = 0
+        self.rho_known = False
+
     def update(self, t, a, w):
         if not self.started:
             self.started = True
@@ -155,7 +201,11 @@ class Tracker:
         dt = 0.1 if dtd > 0.1 else dtd
 
         m = _norm(a)
-        wc = [w[i] - self.bias[i] for i in range(3)]
+        # The IMU samples the rate at an instant; the step since the last sample turned at about the mean.
+        wnow = [w[i] - self.bias[i] for i in range(3)]
+        pw = self.prev_w if self.have_prev_w else wnow
+        wc = [0.5 * (wnow[i] + pw[i]) for i in range(3)]
+        self.prev_w, self.have_prev_w = wnow, True
         quiet = _norm(wc) < 3.0 and abs(m - 1.0) < 0.05
         self.still_s = self.still_s + dt if quiet else 0.0
         self.still_ = self.still_s > 0.5
@@ -175,11 +225,23 @@ class Tracker:
             cr = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]]
             for i in range(3):
                 u[i] = u[i] * cp - cr[i] * sp + n[i] * nu * (1.0 - cp)
+        lever = self.rho_known and not quiet
+        g = a
+        if lever:
+            # Where the stick sits on the oar is known: take the oar's own swing out of the accelerometer.
+            # What is left is gravity and the boat, whose surge comes and goes within every stroke.
+            rho = self.rho
+            wr = [wnow[i] * d2r for i in range(3)]
+            al = [(wnow[i] - pw[i]) * d2r / dt for i in range(3)]
+            c1 = _cross(al, rho)
+            c2 = _cross(wr, _cross(wr, rho))
+            g = [a[i] - (c1[i] + c2[i]) / G for i in range(3)]
+            m = _norm(g)
         if abs(m - 1.0) < 0.1:
             k = dt / (0.3 if quiet else 3.0)
-            du = [k * (a[i] / m - u[i]) for i in range(3)]
+            du = [k * (g[i] / m - u[i]) for i in range(3)]
             sh = self.shaft
-            if self.shaft_valid and not quiet:
+            if self.shaft_valid and not quiet and not lever:
                 h = [u[1] * sh[2] - u[2] * sh[1], u[2] * sh[0] - u[0] * sh[2], u[0] * sh[1] - u[1] * sh[0]]
                 hn = _norm(h)
                 if hn > 0.3:
@@ -208,6 +270,7 @@ class Tracker:
             yaw = (yaw - su * ws) / den
         self.theta += yaw * dt
         self._note_shape(t, su)
+        self._note_boat(t, a, wnow, su, dt)
         alpha = 1.0 - math.exp(-6.2831853 * RATE_FILTER_HZ * dt)
         prev_wf = self.wf
         self.wf += (yaw - self.wf) * alpha
@@ -224,6 +287,9 @@ class Tracker:
     def angle_deg(self):
         return self.sgn * (self.theta - self.zero_off)
 
+    def zeroed(self):
+        return self.zeroed_ or self.auto_zeroed
+
     def feather_now_deg(self):
         if not self.square_valid or math.isnan(self.roll_now):
             return NAN
@@ -231,6 +297,107 @@ class Tracker:
 
     def tilt_now_deg(self):
         return self.tilt_sgn * self.el_now if self.tilt_known and not math.isnan(self.el_now) else NAN
+
+    def _note_boat(self, t, a, wc, su, dt):
+        d2r = 0.017453292
+        w = [wc[0] * d2r, wc[1] * d2r, wc[2] * d2r]
+        have, pw, pf = self.az_have_prev, self.az_pw, self.az_pf
+        self.az_pw = w
+        self.az_pf = [a[0], a[1], a[2]]
+        self.az_have_prev = True
+        rowing = self.have_catch and t - self.prev_catch_t < MAX_PHASE_S
+        if not have or not rowing or not self.shaft_valid or abs(su) >= 0.35:
+            return
+        u, sh = self.u, self.shaft
+        sh_h = [sh[i] - su * u[i] for i in range(3)]
+        n = _norm(sh_h)
+        sh_h = [x / n for x in sh_h]
+        tt = _cross(u, sh_h)
+        c, s = math.cos(self.theta * d2r), math.sin(self.theta * d2r)
+        e1 = [c * sh_h[i] - s * tt[i] for i in range(3)]
+        e2 = [s * sh_h[i] + c * tt[i] for i in range(3)]
+        wm = [0.5 * (w[i] + pw[i]) for i in range(3)]
+        al = [(w[i] - pw[i]) / dt for i in range(3)]
+        fm = [0.5 * G * (a[i] + pf[i]) for i in range(3)]
+        ww = _dot(wm, wm)
+        v = [_dot(fm, e1), _dot(fm, e2)]
+        for e in (e1, e2):
+            q = _cross(e, al)
+            we = _dot(wm, e)
+            for i in range(3):
+                v.append(-(q[i] + wm[i] * we - e[i] * ww))
+        k = dt / AUTO_TAU_S
+        m = self.az_m
+        for i in range(8):
+            for j in range(i, 8):
+                m[i][j] += k * (v[i] * v[j] - m[i][j])
+        self.az_fed = True
+
+    def _solve_boat(self):
+        d2r = 0.017453292
+        m = self.az_m
+        res = [0.0] * 180
+        kmin = 0
+        best_rho = None
+        for k in range(180):
+            c, s = math.cos(k * d2r), math.sin(k * d2r)
+            rows = [[(0, c), (1, s)], [(2, c), (5, s)], [(3, c), (6, s)], [(4, c), (7, s)]]
+            nm = [[0.0] * 4 for _ in range(4)]
+            for p in range(4):
+                for q in range(p, 4):
+                    acc = 0.0
+                    for i, ci in rows[p]:
+                        for j, cj in rows[q]:
+                            acc += ci * cj * (m[i][j] if i <= j else m[j][i])
+                    nm[p][q] = nm[q][p] = acc
+            b = [nm[1][0], nm[2][0], nm[3][0]]
+            rho = _solve3([nm[1][1:], nm[2][1:], nm[3][1:]], b)
+            if rho is None:
+                return NAN, None
+            res[k] = nm[0][0] - _dot(b, rho)
+            if k == 0 or res[k] < res[kmin]:
+                kmin = k
+                best_rho = [-x for x in rho]
+        r0, r1, r2 = res[(kmin + 179) % 180], res[kmin], res[(kmin + 1) % 180]
+        den = r0 - 2 * r1 + r2
+        off = 0.5 * (r0 - r2) / den if den > 0 else 0.0
+        return (kmin + off) % 180.0, best_rho
+
+    def _auto_zero(self, cth, fth):
+        if self.az_fed:
+            self.az_strokes += 1
+        if self.az_strokes < AUTO_MIN_STROKES:
+            return
+        best, rho = self._solve_boat()
+        if math.isnan(best) or _norm(rho) > AUTO_MAX_RHO_M:
+            self.az_n = 0
+            self.rho_n = 0
+            return
+        d = [rho[i] - self.rho_prev[i] for i in range(3)]
+        self.rho_n = self.rho_n + 1 if _norm(d) < AUTO_RHO_STEADY_M else 0
+        self.rho_prev = rho
+        if self.rho_n >= AUTO_STEADY:
+            self.rho = rho
+            self.rho_known = True
+
+        self.az_hist[self.az_head] = best
+        self.az_head = (self.az_head + 1) % AUTO_STEADY
+        if self.az_n < AUTO_STEADY:
+            self.az_n += 1
+            return
+        for x in self.az_hist:
+            if abs(_wrap180(2.0 * (x - best)) * 0.5) > AUTO_STEADY_DEG:
+                return
+        self.az_deg = best
+        if self.zeroed_:
+            return
+        ref = self.zero_off if self.auto_zeroed else 0.5 * (cth + fth)
+        z = best + 180.0 * round((ref - best) / 180.0)
+        if self.auto_zeroed:
+            self.zero_off += AUTO_GAIN * (z - self.zero_off)
+        else:
+            self.zero_off = z
+            self.auto_zeroed = True
 
     def _note_shape(self, t, su):
         r2d = 57.29578
@@ -485,6 +652,7 @@ class Tracker:
         self.strokes += 1
         self.last = s
         self.history.append(self.last)
+        self._auto_zero(cth, fth)
 
         mid = 0.5 * (cth + fth)
         if not self.mid_ref_valid:
@@ -601,7 +769,6 @@ class Rower:
 
 PRELUDE_S = 2.0  # from square to the first catch
 
-
 def log_map(d):
     """Rotation vector of a rotation matrix."""
     c = (np.trace(d) - 1.0) * 0.5
@@ -614,41 +781,62 @@ def log_map(d):
     return v * (ang / sn)
 
 
+def boat_surge(rower):
+    """The boat's acceleration along its axis in m/s^2, as a function of time since the first catch: the
+    check at the catch, the push of the drive, the crew sliding to the stern in the recovery. No mean."""
+    def raw(p):
+        a = -7.0 * math.exp(-((p - 0.04) / 0.06) ** 2) - 7.0 * math.exp(-((p - rower.period - 0.04) / 0.06) ** 2)
+        if p < rower.drive:
+            a += 4.0 * math.sin(math.pi * p / rower.drive)
+        else:
+            a += 1.0 * math.sin(math.pi * (p - rower.drive) / (rower.period - rower.drive))
+        return a
+    mean = np.mean([raw(rower.period * k / 400) for k in range(400)])
+    return lambda tr: raw(rower.phase(tr)) - mean
+
+
 def simulate(rower, seconds=90.0, fs=100.0, mount=(0.4, -0.7, 1.1), bias=(0.4, -0.3, 0.2), seed=1,
-             gyro_noise=0.15, accel_noise=0.02, still_s=3.0, centripetal=True):
+             gyro_noise=0.15, accel_noise=0.02, still_s=3.0, rho=(0.9, 0.0, 0.025), surge=1.0, sway=0.3):
+    """The stick sits at `rho` (m) on the oar from the pin: along the shaft, and off its axis. The boat
+    surges along its axis by `surge` times boat_surge() and sways sideways by `sway` m/s^2."""
     rng = np.random.default_rng(seed)
     r_mount = rot_z(mount[0]) @ rot_y(mount[1]) @ rot_x(mount[2])
     n = int(seconds * fs)
     dt = 1.0 / fs
     row0 = still_s + PRELUDE_S
+    rho = np.array(rho)
+    push = boat_surge(rower)
 
-    def orient(t):
-        # Still and square, then the approach to the first catch, then rowing.
+    def oar(t):
+        # Still and square, then the approach to the first catch, then rowing. The shaft is the oar's x.
         if t < still_s:
-            return r_mount
+            return np.eye(3)
         if t < row0:
-            x = (t - still_s) / PRELUDE_S
-            th = math.radians(rower.catch_deg * rower.side * 0.5 * (1 - math.cos(math.pi * x)))
-            return rot_z(th) @ r_mount
+            x = 0.5 * (1 - math.cos(math.pi * (t - still_s) / PRELUDE_S))
+            th = math.radians(rower.catch_deg * rower.side * x)
+            return rot_z(th) @ rot_y(-math.radians(rower.tilt(0.0) * x))
         tr = t - row0
         th = math.radians(rower.angle(tr) * rower.side)
-        return rot_z(th) @ rot_y(-math.radians(rower.tilt(tr))) @ rot_x(rower.feathering(tr)) @ r_mount
+        return rot_z(th) @ rot_y(-math.radians(rower.tilt(tr))) @ rot_x(rower.feathering(tr))
+
+    def orient(t):
+        return oar(t) @ r_mount
+
+    def boat(t):
+        # Square to the boat is the oar's x at zero, so the boat's axis is y.
+        if t < row0:
+            return np.zeros(3)
+        tr = t - row0
+        return np.array([sway * math.sin(2 * math.pi * 2 * tr / rower.period + 0.5), surge * push(tr), 0.0])
 
     ts, accs, gyros = [], [], []
-    r_prev = orient(-dt)
+    h = 0.002
     for i in range(n):
         t = i * dt
         r = orient(t)
-        om = log_map(r_prev.T @ r) / dt  # body rate, rad/s
-        r_prev = r
-        acc = r.T @ np.array([0.0, 0.0, 1.0])
-        if centripetal and t >= row0:
-            # The oar swings the stick on an arc, about 1 m from the pin.
-            tr = t - row0
-            w = math.radians((rower.angle(tr + 0.005) - rower.angle(tr - 0.005)) / 0.01 * rower.side)
-            a = math.radians(rower.angle(tr) * rower.side)
-            radial = np.array([math.cos(a), math.sin(a), 0.0])
-            acc = acc + r.T @ (-radial * w * w * 1.0 / 9.81)
+        om = log_map(orient(t - h).T @ orient(t + h)) / (2 * h)  # body rate now, rad/s, as an IMU samples it
+        kin = (oar(t + h) @ rho - 2 * oar(t) @ rho + oar(t - h) @ rho) / (h * h) + boat(t)
+        acc = r.T @ (np.array([0.0, 0.0, 1.0]) + kin / 9.81)
         gy = np.degrees(om) + np.array(bias) + rng.normal(0, gyro_noise, 3)
         ac = acc + rng.normal(0, accel_noise, 3)
         ts.append(t)
@@ -657,17 +845,22 @@ def simulate(rower, seconds=90.0, fs=100.0, mount=(0.4, -0.7, 1.1), bias=(0.4, -
     return np.array(ts), np.array(accs), np.array(gyros)
 
 
-def run(rower, **kw):
-    ts, accs, gyros = simulate(rower, **kw)
+def run(rower, zero=True, sim=None, **kw):
+    """Rows the simulated stick through a tracker. With `zero` it is zeroed by hand while square, without
+    it has to zero itself. `sim` reuses the output of simulate()."""
+    ts, accs, gyros = sim if sim is not None else simulate(rower, **kw)
     tr = Tracker()
     still_s = kw.get("still_s", 3.0)
     angles = []
-    zeroed = False
+    zeroed = not zero
+    tr.auto_from = None  # strokes counted when it zeroed itself
     for t, a, g in zip(ts, accs, gyros):
         if not zeroed and t >= still_s - 0.3:
             tr.zero()  # the oar is square to the boat
             zeroed = True
         tr.update(float(t), [float(x) for x in a], [float(x) for x in g])
+        if tr.auto_zeroed and tr.auto_from is None:
+            tr.auto_from = tr.strokes
         angles.append(tr.angle_deg())
     return tr, ts, np.array(angles), still_s + PRELUDE_S
 
@@ -721,6 +914,25 @@ def report_blade(rower, tr):
     return bad
 
 
+AUTO_TOL_DEG = 10.0  # the boat's sway and what is left of the swing in "up" still turn the boat's axis a little
+AUTO_BY_STROKE = 30
+
+
+def report_auto(rower, tr, still_s):
+    """The same rowing without a zero by hand: the stick has to find square from the boat's surge."""
+    first = tr.auto_from
+    if first is None:
+        print("   auto zero: never zeroed")
+        return False
+    later = tr.history[max(first, len(tr.history) // 2):]
+    ce, fe, ca, fa = errors(rower, type("T", (), {"history": later})(), still_s, skip=0)
+    print(f"   auto zero: after stroke {first}, then catch {ca.mean():+5.1f} deg  finish {fa.mean():+5.1f} deg")
+    ok = first <= AUTO_BY_STROKE and abs(ca.mean()) <= AUTO_TOL_DEG and abs(fa.mean()) <= AUTO_TOL_DEG
+    if not ok:
+        print("   -> auto zero out of tolerance")
+    return ok
+
+
 def report(name, rower, tr, still_s):
     ce, fe, ca, fa = errors(rower, tr, still_s)
     if not len(ce):
@@ -735,23 +947,28 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--selftest", action="store_true")
     ap.add_argument("--plot", action="store_true")
-    ap.add_argument("--seconds", type=float, default=90.0)
+    ap.add_argument("--seconds", type=float, default=120.0)
     args = ap.parse_args()
 
+    # Every case has the boat surging and swaying and the stick some way along the oar and off its axis.
     cases = [
         ("stroke side, 24 spm", Rower(spm=24, offset_s=0.00, side=+1), dict(mount=(0.4, -0.7, 1.1))),
-        ("bow side (mirrored), 24 spm", Rower(spm=24, offset_s=0.00, side=-1), dict(mount=(2.0, 0.5, -0.4))),
-        ("seat 3, 40 ms late, 24 spm", Rower(spm=24, offset_s=0.04, side=+1), dict(mount=(-1.2, 0.3, 2.2))),
+        ("bow side (mirrored), 24 spm", Rower(spm=24, offset_s=0.00, side=-1),
+         dict(mount=(2.0, 0.5, -0.4), rho=(-0.7, 0.02, 0.03))),
+        ("seat 3, 40 ms late, 24 spm", Rower(spm=24, offset_s=0.04, side=+1),
+         dict(mount=(-1.2, 0.3, 2.2), rho=(1.4, 0.0, -0.03))),
         ("seat 4, 30 ms early, 24 spm", Rower(spm=24, offset_s=-0.03, side=-1), dict(mount=(0.1, 1.0, 0.6))),
         ("rate 18 spm", Rower(spm=18, offset_s=0.0), dict()),
         ("rate 32 spm", Rower(spm=32, drive_frac=0.45, catch_deg=50, finish_deg=-30), dict()),
         ("small arc 60 deg", Rower(spm=22, catch_deg=35, finish_deg=-25), dict()),
         ("big bias 1.5 dps", Rower(spm=24), dict(bias=(1.5, -1.0, 0.8))),
+        ("half the surge", Rower(spm=24), dict(surge=0.5)),
     ]
     bad = 0
     results = {}
     for i, (name, rower, kw) in enumerate(cases):
-        tr, ts, ang, still_s = run(rower, seconds=args.seconds, seed=i + 1, **kw)
+        sim = simulate(rower, seconds=args.seconds, seed=i + 1, **kw)
+        tr, ts, ang, still_s = run(rower, sim=sim, **kw)
         r = report(name, rower, tr, still_s)
         results[name] = (rower, tr, ts, ang, still_s)
         if r is None:
@@ -768,6 +985,8 @@ def main():
         blade_bad = report_blade(rower, tr)
         if blade_bad:
             print("   -> blade out of tolerance: " + ", ".join(blade_bad))
+            bad += 1
+        if not report_auto(rower, run(rower, zero=False, sim=sim, **kw)[0], still_s):
             bad += 1
 
     # Togetherness between two sticks: the difference of their catches should come out as the offset.

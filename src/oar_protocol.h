@@ -25,6 +25,7 @@ constexpr uint8_t VERSION = 1;
 constexpr uint8_t FLAG_BUTTON = 0x01;   // button A is down right now: used to pair the stick
 constexpr uint8_t FLAG_ZEROED = 0x02;   // the oar angle has been zeroed square to the boat
 constexpr uint8_t FLAG_STROKE = 0x04;   // the stroke fields below hold a real stroke
+constexpr uint8_t FLAG_AUTO_ZERO = 0x10;  // with FLAG_ZEROED: the stick found square itself, from the boat's surge
 
 constexpr uint16_t AGO_NONE = 0xFFFF;   // time too long ago to send
 
