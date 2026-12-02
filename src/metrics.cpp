@@ -1,6 +1,7 @@
 #include "metrics.h"
 
 #include <Arduino.h>
+#include <esp_heap_caps.h>
 
 #include "board.h"
 #include "config.h"
@@ -10,6 +11,7 @@
 #include "imu_stroke.h"
 #include "i18n.h"
 #include "logger.h"
+#include "oars.h"
 #include "rtclock.h"
 #include "settings.h"
 
@@ -204,10 +206,14 @@ void logSecond(int second) {
     if (v.hr > 0) snprintf(hrText, sizeof(hrText), "%d", v.hr);
     char batText[8] = "";
     if (v.battery >= 0) snprintf(batText, sizeof(batText), "%d", v.battery);
-    char line[200];
-    snprintf(line, sizeof(line), "%d,%s,%.7f,%.7f,%.2f,%.1f,%.1f,%.1f,%.1f,%d,%s,%s\n", second, utc,
+    // Heap and Bluetooth state, so a Bluetooth drop can be checked against memory in the same row.
+    char line[220];
+    snprintf(line, sizeof(line), "%d,%s,%.7f,%.7f,%.2f,%.1f,%.1f,%.1f,%.1f,%d,%s,%s,%u,%u,%s,%d\n", second, utc,
              gpsNow.lat, gpsNow.lon, gpsNow.speed, v.split, v.distance, v.rate, gpsNow.hdop,
-             gpsNow.sats, batText, hrText);
+             gpsNow.sats, batText, hrText,
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+             (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL), hr::stateName(v.hrState),
+             oars::view().online);
     logger::write(logger::Stream::Seconds, line);
 }
 
@@ -317,6 +323,8 @@ void logSessionInfo(int session) {
     logInfo("gps_lag_auto", "1");
     hr::Snapshot h = hr::get();
     if (h.name[0]) logInfo("hr_sensor", "%s", h.name);
+    logInfo("heap_free_b_start", "%u", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+    logInfo("heap_largest_b_start", "%u", (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
 }
 
 }  // namespace

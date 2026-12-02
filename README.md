@@ -655,7 +655,7 @@ Each session writes `/rowing/S####_*.csv` on the SD card:
 | File | One row per | Contents |
 | --- | --- | --- |
 | `_strokes.csv` | stroke | rate, drive/recovery time, one-stroke split (`split_s`), the 3-stroke split shown on screen (`split3_s`), speed, distance per stroke, distance, catch depth, check, bounce, position, catch time (`t_s`), and `rescued` when the normal threshold missed it |
-| `_seconds.csv` | second | UTC, position, speed, the 3-stroke split, distance, rate, HDOP, satellites, battery, heart rate (empty without a sensor) |
+| `_seconds.csv` | second | UTC, position, speed, the 3-stroke split, distance, rate, HDOP, satellites, battery, heart rate (empty without a sensor), free internal heap (`heap_free_b`), largest free internal block (`heap_largest_b`), heart rate state (`hr_state`) and the number of oar sensors heard (`oars_online`) |
 | `_laps.csv` | lap | lap time, distance, average split and rate, strokes, average and maximum heart rate |
 | `_oars.csv` | stroke of an oar sensor | catch and finish time, offset against the stroke seat, oar angles, drive and recovery (only with oar sensors paired, see [Oar sensors](#oar-sensors-experimental)) |
 | `_info.csv` | setting | build, start time, and the detector settings in use, so a session can be replayed exactly |
